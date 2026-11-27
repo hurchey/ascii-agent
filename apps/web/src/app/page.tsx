@@ -68,6 +68,7 @@ export default function Home() {
             I&apos;m away and asks me on Discord when a decision needs a human.
           </p>
           <div className="mt-row flex flex-wrap gap-x-[2ch]">
+            <ButtonLink href="/console">console</ButtonLink>
             <ButtonLink href={REPO_URL}>view on github</ButtonLink>
             <ButtonLink href="/design">design system</ButtonLink>
           </div>

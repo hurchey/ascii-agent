@@ -67,7 +67,7 @@ pnpm install
 pnpm dev
 ```
 
-Open http://localhost:3000. The design system lives at `/design`.
+Open http://localhost:3001. The design system lives at `/design`.
 
 ## Status
 
