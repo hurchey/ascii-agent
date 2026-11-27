@@ -7,37 +7,60 @@
  \_| |_/\____/ \____/\___/ \___/    \_| |_/ \____|____/\_| \_/ \_/
 ```
 
-A personal AI agent with a website built entirely from ASCII. That includes the background, the cursor, and the interface.
+A personal multi-agent system with a website built entirely from ASCII. That includes the background, the cursor, and the interface.
 
-You give it a task. It researches and writes code until the task is done, and you watch it work in a terminal-style console.
+A main agent takes my tasks and goals, runs a team of agents that research and write code, and keeps working while I'm away. It asks me on Discord when a decision needs a human. Over time it learns how I write and decide, and trains a personal model on that.
 
 Built in public.
 
 ## What it is
 
-- **Public landing page.** An ASCII "frontier lab" home page that introduces the project.
-- **Private console.** A login-protected terminal UI where I send the agent tasks, watch progress live, and browse past tasks and results.
-- **Long-running agent.** Tasks run on the server and keep going after the browser tab closes.
+- Public landing page: an ASCII "frontier lab" home page that introduces the project.
+- Private console: a terminal UI behind GitHub login where I send tasks, watch agents work live, and browse past tasks and results.
+- Main agent: plans each task, hands it to a coder or researcher agent, and has a different model review the result.
+- Discord bot: sends me approval requests with Approve and Reject buttons, and takes quick commands like `/task` and `/status`.
+- Personal model: a profile of my preferences that every agent uses, and later a fine-tuned model that writes and judges like me.
 
 ## ASCII style
 
 The site combines two rendering approaches:
 
-- **Grid UI.** Real HTML in a monospace font on a fixed character grid, with box-drawing panels (`┌─┐ │ └─┘`). Inputs, text selection, and screen readers keep working.
-- **Canvas scenes.** Full-screen character canvases for the background, the hero, and transitions, plus an ASCII cursor that replaces the mouse pointer.
+- Grid UI: real HTML in a monospace font on a fixed character grid, with box-drawing panels like `┌─┐ │ └─┘`. Inputs, text selection, and screen readers keep working.
+- Canvas scenes: full-screen character canvases for the background, the hero, and transitions, plus an ASCII cursor that replaces the mouse pointer.
+
+## Stack
+
+| Part | Tech |
+| --- | --- |
+| Web | Next.js, TypeScript, Tailwind, Auth.js on Vercel |
+| Agent service | Python, FastAPI, OpenAI Agents SDK on Railway |
+| Durable execution | Temporal Cloud |
+| Models | Vercel AI Gateway |
+| Code execution | Vercel Sandbox |
+| Database | Neon Postgres |
+| Notifications | Discord bot |
+| Fine-tuning | Together AI, served from Modal |
+
+See [docs/architecture.md](docs/architecture.md) for how the parts fit together.
 
 ## Roadmap
 
-- [ ] Phase 0: plan the stack and agent design
-- [ ] Phase 1: ASCII design system (grid, panels, cursor, background)
-- [ ] Phase 2: public landing page
-- [ ] Phase 3: private console with auth
-- [ ] Phase 4: long-running agent with live progress and task history
-- [ ] Phase 5: iMessage access through a relay
+- [x] Phase 0: plan the stack and agent design
+- [ ] Phase 1: first version
+  - [ ] ASCII design system: grid, panels, cursor, canvas background
+  - [ ] Public landing page
+  - [ ] Console behind GitHub login
+  - [ ] Main agent with one coder or researcher worker and a reviewer model
+  - [ ] Discord approvals and commands
+  - [ ] Task history with grades, and the personal profile
+- [ ] Phase 2: goals and the autonomous loop
+- [ ] Phase 3: main agent creates new agents, with evals and a model router
+- [ ] Phase 4: fine-tune the personal model
+- [ ] Phase 5: iMessage
 
 ## Status
 
-Planning. No code yet.
+Planning done. Building phase 1.
 
 ## License
 

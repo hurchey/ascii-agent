@@ -1,0 +1,118 @@
+# Architecture
+
+## Overview
+
+```mermaid
+flowchart LR
+    me([Eric])
+    web[Web app<br/>Next.js on Vercel]
+    discord[Discord bot]
+    api[Agent API<br/>FastAPI on Railway]
+    worker[Temporal worker<br/>on Railway]
+    temporal[(Temporal Cloud)]
+    db[(Neon Postgres)]
+    gateway[Vercel AI Gateway]
+    sandbox[Vercel Sandbox]
+    github[GitHub]
+
+    me --> web
+    me <--> discord
+    web --> api
+    web --> db
+    discord <--> api
+    api --> temporal
+    temporal <--> worker
+    worker --> db
+    worker --> gateway
+    worker --> sandbox
+    worker --> github
+```
+
+## Repo layout
+
+| Path | Contents | Tooling |
+| --- | --- | --- |
+| `apps/web` | Landing page and console | pnpm |
+| `services/agent` | FastAPI app and Temporal worker | uv |
+| `docs` | Plans and decisions | |
+
+## Components
+
+### Web app
+
+- Next.js App Router, TypeScript and Tailwind, deployed on Vercel.
+- The landing page is public. The console sits behind Auth.js GitHub login, and only the `hurchey` account may sign in.
+- The console creates tasks through the agent API and reads task history and live progress from Postgres.
+
+### Agent API
+
+- A FastAPI app on Railway.
+- Starts Temporal workflows for new tasks.
+- Receives Discord interactions such as slash commands and button clicks, and forwards approvals to the waiting workflow as Temporal signals.
+
+### Temporal worker
+
+- Runs every agent as a Temporal workflow, so work survives crashes and restarts and can wait hours for an approval.
+- Uses the OpenAI Agents SDK through the `temporalio-openai-agents` integration. Model calls run as Temporal activities.
+- Calls models through AI Gateway's OpenAI-compatible endpoint. OpenAI tracing is off.
+- Runs untrusted code in Vercel Sandbox.
+
+### Database
+
+Neon Postgres, shared by the web app and the agent service. Core records:
+
+| Record | Purpose |
+| --- | --- |
+| task | A request, its kind (code or research), status and result |
+| task_event | Progress steps the console streams live |
+| approval | A pending human decision and its outcome |
+| grade | A score from me or the reviewer model, with any edits |
+| profile_entry | A learned preference used by every agent |
+
+Grades and edits double as the training dataset for the personal model.
+
+## Task flow in phase 1
+
+1. I send a task from the console or with `/task` on Discord.
+2. The main agent writes a plan and picks a worker: coder or researcher.
+3. The coder works in a sandbox and opens a pull request. The researcher writes a markdown report.
+4. A different model reviews the result and grades it. The worker retries up to 3 times.
+5. Anything on the approval list pauses the workflow and DMs me on Discord.
+6. The result, grade and any edits are saved. New preferences go into the profile.
+
+## Human approvals
+
+The agent stops and asks before it:
+
+- merges a pull request,
+- deploys to production,
+- spends past the daily cap,
+- creates a new agent,
+- touches secrets or messages other people,
+- gives up on a task after its last attempt.
+
+Everything else runs without me.
+
+## Spend limits
+
+- AI Gateway credits are prepaid on the `sincebecause-3377` Vercel account, with auto-recharge off.
+- The agent service tracks spend per task and stops at the daily cap: $5 during phase 1, $20 from phase 2.
+- An AI Gateway budget slightly above the cap is a backstop. Gateway budgets are soft, so the service cap is the real limit.
+- At most 3 agents run at once.
+
+## Personal model
+
+1. Profile, from phase 1: learned preferences from my console chats, Discord messages, approvals and edits, and GitHub commits and reviews. Every agent gets the profile, whatever the model.
+2. Fine-tuned model, from phase 4: an open-weight model trained on Together AI. Supervised fine-tuning on my writing, then DPO on my approve and reject decisions. It is served from Modal and routed through AI Gateway Private Inference. It drafts in my voice and predicts which approvals I'd accept, so it only pings me when unsure.
+
+Training data and model weights never go in this repo.
+
+## Hosting cost
+
+| Service | Estimated monthly cost |
+| --- | --- |
+| Vercel | Hobby plan |
+| Railway | $5 Hobby plan, includes $5 usage |
+| Temporal Cloud | About $5 at hobby scale, after $150 starter credits |
+| Neon | Free tier |
+| Models | Capped at $5 a day in phase 1 |
