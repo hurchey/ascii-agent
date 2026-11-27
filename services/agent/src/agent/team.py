@@ -1,0 +1,72 @@
+from datetime import timedelta
+
+from agents import Agent
+from agents.sandbox import Manifest, SandboxAgent
+from agents.sandbox.manifest import EnvEntry, Environment
+from temporalio.openai_agents import TemporalWorkerEnvValue
+from temporalio.openai_agents.workflow import activity_as_tool
+
+from agent.activities import web_search
+from agent.schemas import CodeResult, Plan, Review
+
+PLANNER = """You are the main agent. Read Eric's request and write a short plan.
+Choose kind "code" when the work changes files in a GitHub repo, and give the repo as owner/name.
+Choose kind "research" when the answer is a written report. Set repo to null for research."""
+
+RESEARCHER = """You research a question and write a markdown report.
+Use web_search for anything you are not certain of, and cite sources inline as links.
+Lead with the answer, then the supporting detail."""
+
+CODER = """You work in a fresh Linux sandbox with git installed. GH_TOKEN holds a GitHub token.
+1. Run: git clone https://x-access-token:$GH_TOKEN@github.com/{repo}.git repo && cd repo
+2. Run: git checkout {branch} || git checkout -b {branch}
+3. Make the change described in the plan. Keep it small and match the repo's style.
+4. Run the repo's tests, linter, or build if they exist, and fix what you broke.
+5. Commit as "ascii-agent <agent@ascii-agent.dev>" and run: git push -u origin {branch}
+Never print the token. Return the branch, a pull request title and body, and a summary."""
+
+REVIEWER = """You review another agent's work against Eric's request and the plan.
+Score 1 to 5. Pass only if the work fully answers the request with no errors.
+Give concrete feedback the worker can act on."""
+
+
+def with_profile(instructions: str, profile: list[str]) -> str:
+    if not profile:
+        return instructions
+    preferences = "\n".join(f"- {entry}" for entry in profile)
+    return f"{instructions}\n\nEric's preferences:\n{preferences}"
+
+
+def planner(model: str, profile: list[str]) -> Agent:
+    return Agent(
+        name="planner", model=model, instructions=with_profile(PLANNER, profile), output_type=Plan
+    )
+
+
+def researcher(model: str, profile: list[str]) -> Agent:
+    return Agent(
+        name="researcher",
+        model=model,
+        instructions=with_profile(RESEARCHER, profile),
+        tools=[activity_as_tool(web_search, start_to_close_timeout=timedelta(minutes=2))],
+    )
+
+
+def coder(model: str, profile: list[str], repo: str, branch: str) -> SandboxAgent:
+    token = EnvEntry(value=TemporalWorkerEnvValue(name="GITHUB_TOKEN"), ephemeral=True)
+    return SandboxAgent(
+        name="coder",
+        model=model,
+        instructions=with_profile(CODER.format(repo=repo, branch=branch), profile),
+        output_type=CodeResult,
+        default_manifest=Manifest(environment=Environment(value={"GH_TOKEN": token})),
+    )
+
+
+def reviewer(model: str, profile: list[str]) -> Agent:
+    return Agent(
+        name="reviewer",
+        model=model,
+        instructions=with_profile(REVIEWER, profile),
+        output_type=Review,
+    )

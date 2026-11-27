@@ -30,6 +30,12 @@ coverage/
 playwright-report/
 test-results/
 
+# python
+.venv/
+__pycache__/
+.ruff_cache/
+.pytest_cache/
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts

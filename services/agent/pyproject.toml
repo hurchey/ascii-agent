@@ -1,0 +1,47 @@
+[project]
+name = "agent"
+version = "0.1.0"
+description = "Agent service for ascii-agent: FastAPI app and Temporal worker."
+authors = [
+    { name = "Eric Hurchey", email = "eric.hurchey@gmail.com" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "alembic>=1.20.1",
+    "asyncpg>=0.32.0",
+    "fastapi>=0.165.0",
+    "httpx>=0.29.0",
+    "openai-agents[vercel]>=0.24.0",
+    "pydantic-settings>=2.16.3",
+    "pynacl>=1.6.2",
+    "sqlalchemy[asyncio]>=2.1.9",
+    "temporalio>=1.37.0",
+    "temporalio-openai-agents>=2.0.0",
+    "uvicorn[standard]>=0.54.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.10,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pyright>=1.1.414",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "ruff>=0.17.6",
+]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.pyright]
+typeCheckingMode = "standard"
+venvPath = "."
+venv = ".venv"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"

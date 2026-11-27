@@ -7,8 +7,10 @@ flowchart LR
     me([Eric])
     web[Web app<br/>Next.js on Vercel]
     discord[Discord bot]
-    api[Agent API<br/>FastAPI on Railway]
-    worker[Temporal worker<br/>on Railway]
+    subgraph railway[Agent service on Railway]
+        api[FastAPI]
+        worker[Temporal worker]
+    end
     temporal[(Temporal Cloud)]
     db[(Neon Postgres)]
     gateway[Vercel AI Gateway]
@@ -18,8 +20,8 @@ flowchart LR
     me --> web
     me <--> discord
     web --> api
-    web --> db
     discord <--> api
+    api --> db
     api --> temporal
     temporal <--> worker
     worker --> db
@@ -42,12 +44,13 @@ flowchart LR
 
 - Next.js App Router, TypeScript and Tailwind, deployed on Vercel.
 - The landing page is public. The console sits behind Auth.js GitHub login, and only the `hurchey` account may sign in.
-- The console creates tasks through the agent API and reads task history and live progress from Postgres.
+- The console talks only to the agent API, through server-side routes that hold the API secret. It never connects to the database.
 
 ### Agent API
 
-- A FastAPI app on Railway.
-- Starts Temporal workflows for new tasks.
+- A FastAPI app on Railway. The Temporal worker runs in the same process.
+- Every route except `/health` and Discord interactions requires the shared API secret.
+- Starts Temporal workflows for new tasks, and streams task events as server-sent events.
 - Receives Discord interactions such as slash commands and button clicks, and forwards approvals to the waiting workflow as Temporal signals.
 
 ### Temporal worker
@@ -59,7 +62,7 @@ flowchart LR
 
 ### Database
 
-Neon Postgres, shared by the web app and the agent service. Core records:
+Neon Postgres, owned by the agent service. Alembic manages migrations in `services/agent/migrations`. Core records:
 
 | Record | Purpose |
 | --- | --- |
