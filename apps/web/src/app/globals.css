@@ -1,0 +1,56 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #f5f2ea;
+  --fg: #1f2328;
+  --dim: #5c6570;
+  --accent: #116329;
+  --success: #116329;
+  --warning: #7d4e00;
+  --error: #a40e26;
+  --info: #0550ae;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0b0f14;
+    --fg: #d5dbe3;
+    --dim: #7d8896;
+    --accent: #7ee787;
+    --success: #56d364;
+    --warning: #e3b341;
+    --error: #ff7b72;
+    --info: #79c0ff;
+  }
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-fg: var(--fg);
+  --color-dim: var(--dim);
+  --color-accent: var(--accent);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-error: var(--error);
+  --color-info: var(--info);
+  --font-mono: var(--font-jetbrains);
+  --spacing-col: 1ch;
+  --spacing-row: 1rlh;
+}
+
+@layer base {
+  /* JetBrains Mono's ascent plus descent is 1.32em, so box-drawing glyphs touch across rows. */
+  html {
+    font-size: 16px;
+    line-height: 1.32;
+  }
+
+  html.ascii-cursor,
+  html.ascii-cursor * {
+    cursor: none !important;
+  }
+}
+
+@utility snap-cols {
+  width: round(down, 100%, 1ch);
+}

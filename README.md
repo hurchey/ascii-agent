@@ -47,7 +47,7 @@ See [docs/architecture.md](docs/architecture.md) for how the parts fit together.
 
 - [x] Phase 0: plan the stack and agent design
 - [ ] Phase 1: first version
-  - [ ] ASCII design system: grid, panels, cursor, canvas background
+  - [x] ASCII design system: grid, panels, cursor, canvas background
   - [ ] Public landing page
   - [ ] Console behind GitHub login
   - [ ] Main agent with one coder or researcher worker and a reviewer model
@@ -58,9 +58,20 @@ See [docs/architecture.md](docs/architecture.md) for how the parts fit together.
 - [ ] Phase 4: fine-tune the personal model
 - [ ] Phase 5: iMessage
 
+## Run locally
+
+Requires Node 22 or later and pnpm.
+
+```sh
+pnpm install
+pnpm dev
+```
+
+Open http://localhost:3000. The design system lives at `/design`.
+
 ## Status
 
-Planning done. Building phase 1.
+Building phase 1.
 
 ## License
 
