@@ -11,6 +11,11 @@ class Settings(BaseSettings):
     ai_gateway_api_key: SecretStr
     github_token: SecretStr
     agent_api_secret: SecretStr
+    discord_application_id: str
+    discord_public_key: str
+    discord_bot_token: SecretStr
+    discord_owner_id: str
+    console_url: str = "http://localhost:3001"
     temporal_address: str = "localhost:7233"
     temporal_namespace: str = "default"
     temporal_api_key: SecretStr | None = None

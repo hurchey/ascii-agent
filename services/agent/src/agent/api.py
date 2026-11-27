@@ -4,7 +4,7 @@ import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, assert_never
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import StreamingResponse
@@ -14,21 +14,33 @@ from temporalio.client import Client
 
 from agent.config import get_settings
 from agent.db import get_sessionmaker
+from agent.discord import (
+    APPROVE,
+    Interaction,
+    InteractionData,
+    InteractionType,
+    ResponseType,
+    task_url,
+    verify_signature,
+)
 from agent.models import (
     Approval,
     ApprovalReason,
     ApprovalStatus,
     EventKind,
     Grade,
+    Grader,
+    ProfileEntry,
+    ProfileSource,
     Task,
     TaskEvent,
     TaskKind,
     TaskSource,
     TaskStatus,
 )
-from agent.schemas import Decision, TeamModels, WorkflowInput
+from agent.schemas import Decision, Learning, TeamModels, WorkflowInput
 from agent.temporal import build_worker, connect
-from agent.workflows import TaskWorkflow
+from agent.workflows import LearnWorkflow, TaskWorkflow
 
 FINISHED = {TaskStatus.DONE, TaskStatus.FAILED}
 POLL_SECONDS = 1.0
@@ -114,6 +126,18 @@ class DecisionIn(BaseModel):
     note: str | None = None
 
 
+class FeedbackIn(BaseModel):
+    score: Annotated[int, Field(ge=1, le=5)]
+    feedback: Annotated[str, Field(max_length=4_000)] = ""
+
+
+class ProfileEntryOut(BaseModel):
+    id: int
+    content: str
+    source: ProfileSource
+    created_at: datetime
+
+
 def summary(task: Task) -> TaskSummary:
     return TaskSummary.model_validate(task, from_attributes=True)
 
@@ -131,6 +155,7 @@ async def start_task(client: Client, prompt: str, source: TaskSource) -> Task:
                 planner=settings.planner_model,
                 worker=settings.worker_model,
                 reviewer=settings.reviewer_model,
+                learner=settings.cheap_model,
             ),
             daily_spend_cap_usd=settings.daily_spend_cap_usd,
         ),
@@ -202,6 +227,53 @@ async def get_task(task_id: uuid.UUID) -> TaskDetail:
         )
 
 
+@app.post("/tasks/{task_id}/feedback", dependencies=[Authorized], status_code=202)
+async def give_feedback(
+    task_id: uuid.UUID, body: FeedbackIn, client: TemporalClient
+) -> dict[str, str]:
+    async with get_sessionmaker().begin() as session:
+        task = await session.get(Task, task_id)
+        if task is None:
+            raise HTTPException(status_code=404, detail="Task not found")
+        if task.status not in FINISHED:
+            raise HTTPException(status_code=409, detail="Task is still running")
+        session.add(
+            Grade(
+                task_id=task_id,
+                attempt=task.attempts,
+                grader=Grader.HUMAN,
+                score=body.score,
+                passed=body.score >= 4,
+                feedback=body.feedback,
+            )
+        )
+    settings = get_settings()
+    await client.start_workflow(
+        LearnWorkflow.run,
+        Learning(
+            task_id=str(task_id),
+            source=ProfileSource.CONSOLE,
+            material=(
+                f"Eric rated this result {body.score}/5 and said: {body.feedback or '(nothing)'}"
+                f"\n\nRequest:\n{task.prompt}\n\nResult:\n{(task.result or '')[:4_000]}"
+            ),
+            model=settings.cheap_model,
+        ),
+        id=f"learn-{uuid.uuid4()}",
+        task_queue=settings.task_queue,
+    )
+    return {"status": "learning"}
+
+
+@app.get("/profile", dependencies=[Authorized])
+async def get_profile() -> list[ProfileEntryOut]:
+    async with get_sessionmaker()() as session:
+        entries = await session.scalars(
+            select(ProfileEntry).where(ProfileEntry.active).order_by(ProfileEntry.id.desc())
+        )
+        return [ProfileEntryOut.model_validate(e, from_attributes=True) for e in entries]
+
+
 @app.get("/tasks/{task_id}/events", dependencies=[Authorized])
 async def stream_events(task_id: uuid.UUID, after: int = 0) -> StreamingResponse:
     async def events() -> AsyncIterator[str]:
@@ -224,6 +296,64 @@ async def stream_events(task_id: uuid.UUID, after: int = 0) -> StreamingResponse
             await asyncio.sleep(POLL_SECONDS)
 
     return StreamingResponse(events(), media_type="text/event-stream")
+
+
+def discord_message(response_type: ResponseType, content: str) -> dict[str, object]:
+    data: dict[str, object] = {"content": content}
+    if response_type == ResponseType.UPDATE_MESSAGE:
+        data["components"] = []
+    return {"type": response_type, "data": data}
+
+
+async def discord_command(client: Client, data: InteractionData) -> dict[str, object]:
+    match data.name:
+        case "task":
+            prompt = next(o.value for o in data.options if o.name == "prompt")
+            task = await start_task(client, prompt, TaskSource.DISCORD)
+            content = f"queued: {prompt}\n{task_url(str(task.id))}"
+        case "status":
+            async with get_sessionmaker()() as session:
+                tasks = await session.scalars(
+                    select(Task).order_by(Task.created_at.desc()).limit(5)
+                )
+                lines = [f"`{task.status}` {task.prompt[:80]}" for task in tasks]
+            content = "\n".join(lines) or "no tasks yet"
+        case _:
+            content = f"unknown command: {data.name}"
+    return discord_message(ResponseType.CHANNEL_MESSAGE, content)
+
+
+async def discord_button(client: Client, data: InteractionData) -> dict[str, object]:
+    action, _, approval_id = (data.custom_id or "").partition(":")
+    approved = action == APPROVE
+    try:
+        await decide(client, uuid.UUID(approval_id), DecisionIn(approved=approved))
+    except HTTPException as error:
+        return discord_message(ResponseType.UPDATE_MESSAGE, f"not sent: {error.detail}")
+    return discord_message(ResponseType.UPDATE_MESSAGE, "approved" if approved else "rejected")
+
+
+@app.post("/discord/interactions")
+async def discord_interactions(request: Request, client: TemporalClient) -> dict[str, object]:
+    body = await request.body()
+    signature = request.headers.get("x-signature-ed25519", "")
+    timestamp = request.headers.get("x-signature-timestamp", "")
+    if not verify_signature(body, signature, timestamp):
+        raise HTTPException(status_code=401, detail="Invalid request signature")
+
+    interaction = Interaction.model_validate_json(body)
+    if interaction.type == InteractionType.PING:
+        return {"type": ResponseType.PONG}
+    if interaction.user_id != get_settings().discord_owner_id or interaction.data is None:
+        return discord_message(ResponseType.CHANNEL_MESSAGE, "This agent only answers its owner.")
+
+    match interaction.type:
+        case InteractionType.APPLICATION_COMMAND:
+            return await discord_command(client, interaction.data)
+        case InteractionType.MESSAGE_COMPONENT:
+            return await discord_button(client, interaction.data)
+        case _:
+            assert_never(interaction.type)
 
 
 @app.post("/approvals/{approval_id}", dependencies=[Authorized], status_code=202)

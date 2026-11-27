@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { TaskDetail, TaskSummary } from "@/lib/agent-types";
+import { ProfileEntry, TaskDetail, TaskSummary } from "@/lib/agent-types";
 import { env } from "@/lib/env";
 
 async function call(path: string, init?: RequestInit): Promise<Response> {
@@ -40,6 +40,18 @@ export async function decideApproval(approvalId: string, approved: boolean): Pro
     method: "POST",
     body: JSON.stringify({ approved }),
   });
+}
+
+export async function giveFeedback(taskId: string, score: number, feedback: string): Promise<void> {
+  await call(`/tasks/${taskId}/feedback`, {
+    method: "POST",
+    body: JSON.stringify({ score, feedback }),
+  });
+}
+
+export async function getProfile(): Promise<ProfileEntry[]> {
+  const response = await call("/profile");
+  return z.array(ProfileEntry).parse(await response.json());
 }
 
 export async function streamEvents(taskId: string, after: number): Promise<Response> {

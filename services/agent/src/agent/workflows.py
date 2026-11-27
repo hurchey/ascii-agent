@@ -5,20 +5,31 @@ from temporalio import workflow
 from temporalio.exceptions import ApplicationError
 
 with workflow.unsafe.imports_passed_through():
-    from agents import Agent, RunConfig, Runner
+    from agents import Agent, RunConfig, Runner, RunResult
     from agents.extensions.sandbox.vercel import VercelSandboxClientOptions
     from agents.sandbox import SandboxRunConfig
     from temporalio.openai_agents.workflow import temporal_sandbox_client
 
     from agent import activities, team
-    from agent.models import ApprovalReason, EventKind, Grader, TaskKind, TaskStatus
+    from agent.models import (
+        ApprovalReason,
+        EventKind,
+        Grader,
+        ProfileSource,
+        TaskKind,
+        TaskStatus,
+    )
     from agent.schemas import (
         ApprovalInput,
+        ApprovalNotice,
         CodeResult,
         Decision,
         EventInput,
         GradeInput,
+        Learning,
         Plan,
+        ProfileEntriesInput,
+        ProfileUpdate,
         PullRequestInput,
         Review,
         TaskSnapshot,
@@ -33,10 +44,49 @@ SANDBOX_TIMEOUT = timedelta(minutes=30)
 REVIEW_DIFF_LIMIT = 60_000
 
 
+async def record_usage(task_id: str, agent: Agent, result: RunResult) -> None:
+    usage = result.context_wrapper.usage
+    await workflow.execute_activity(
+        activities.record_usage,
+        UsageInput(
+            task_id=task_id,
+            model=str(agent.model),
+            input_tokens=usage.input_tokens,
+            output_tokens=usage.output_tokens,
+        ),
+        start_to_close_timeout=ACTIVITY_TIMEOUT,
+    )
+
+
+async def learn(learning: Learning) -> list[str]:
+    profile = await workflow.execute_activity(
+        activities.load_profile, start_to_close_timeout=ACTIVITY_TIMEOUT
+    )
+    agent = team.learner(learning.model, profile)
+    result = await Runner.run(agent, learning.material)
+    await record_usage(learning.task_id, agent, result)
+    entries = result.final_output_as(ProfileUpdate, raise_if_incorrect_type=True).entries
+    if entries:
+        await workflow.execute_activity(
+            activities.save_profile_entries,
+            ProfileEntriesInput(task_id=learning.task_id, source=learning.source, entries=entries),
+            start_to_close_timeout=ACTIVITY_TIMEOUT,
+        )
+    return entries
+
+
+@workflow.defn
+class LearnWorkflow:
+    @workflow.run
+    async def run(self, learning: Learning) -> list[str]:
+        return await learn(learning)
+
+
 @workflow.defn
 class TaskWorkflow:
     def __init__(self) -> None:
         self._decisions: dict[str, Decision] = {}
+        self._notes: list[str] = []
         self._over_cap_approved = False
 
     @workflow.signal
@@ -93,7 +143,7 @@ class TaskWorkflow:
                 f"Failed review {attempts} times. Approve to give up, reject to try again.",
             )
             if gave_up:
-                await self._update(status=TaskStatus.FAILED)
+                await self._finish(task, TaskStatus.FAILED)
                 return
 
         if pr_url is not None and await self._ask(ApprovalReason.MERGE_PR, f"Merge {pr_url}?"):
@@ -101,7 +151,21 @@ class TaskWorkflow:
                 activities.merge_pull_request, pr_url, start_to_close_timeout=ACTIVITY_TIMEOUT
             )
             await self._event(EventKind.RESULT, f"merged {pr_url}")
-        await self._update(status=TaskStatus.DONE)
+        await self._finish(task, TaskStatus.DONE)
+
+    async def _finish(self, task: TaskSnapshot, status: TaskStatus) -> None:
+        notes = "\n".join(f"- {note}" for note in self._notes)
+        entries = await learn(
+            Learning(
+                task_id=self._input.task_id,
+                source=ProfileSource.REVIEW,
+                material=f"Eric's request:\n{task.prompt}\n\nWhat happened:\n{notes}",
+                model=self._input.models.learner,
+            )
+        )
+        if entries:
+            await self._event(EventKind.LOG, "learned:\n" + "\n".join(entries))
+        await self._update(status=status)
 
     async def _work(
         self,
@@ -180,6 +244,7 @@ class TaskWorkflow:
         )
         verdict = "passed" if review.passed else "failed"
         await self._event(EventKind.REVIEW, f"{verdict} {review.score}/5: {review.feedback}")
+        self._notes.append(f"reviewer {verdict} attempt {attempt}: {review.feedback}")
         return review
 
     async def _run_agent[T](
@@ -192,17 +257,7 @@ class TaskWorkflow:
     ) -> T:
         await self._check_budget()
         result = await Runner.run(agent, prompt, run_config=run_config, max_turns=max_turns)
-        usage = result.context_wrapper.usage
-        await workflow.execute_activity(
-            activities.record_usage,
-            UsageInput(
-                task_id=self._input.task_id,
-                model=str(agent.model),
-                input_tokens=usage.input_tokens,
-                output_tokens=usage.output_tokens,
-            ),
-            start_to_close_timeout=ACTIVITY_TIMEOUT,
-        )
+        await record_usage(self._input.task_id, agent, result)
         return result.final_output_as(output_type, raise_if_incorrect_type=True)
 
     async def _check_budget(self) -> None:
@@ -226,6 +281,11 @@ class TaskWorkflow:
             ApprovalInput(task_id=self._input.task_id, reason=reason, summary=summary),
             start_to_close_timeout=ACTIVITY_TIMEOUT,
         )
+        await workflow.execute_activity(
+            activities.notify_approval,
+            ApprovalNotice(approval_id=approval_id, task_id=self._input.task_id, summary=summary),
+            start_to_close_timeout=ACTIVITY_TIMEOUT,
+        )
         await self._update(status=TaskStatus.AWAITING_APPROVAL)
         await self._event(EventKind.APPROVAL, f"waiting: {summary}")
         await workflow.wait_condition(lambda: approval_id in self._decisions)
@@ -236,6 +296,7 @@ class TaskWorkflow:
         verdict = "approved" if decision.approved else "rejected"
         note = f": {decision.note}" if decision.note else ""
         await self._event(EventKind.APPROVAL, f"{verdict}{note}")
+        self._notes.append(f"Eric {verdict} '{summary}'{note}")
         return decision.approved
 
     async def _update(

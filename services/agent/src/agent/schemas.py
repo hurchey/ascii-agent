@@ -2,7 +2,15 @@ from typing import Annotated
 
 from pydantic import BaseModel, Field
 
-from agent.models import ApprovalReason, EventKind, Grader, TaskKind, TaskSource, TaskStatus
+from agent.models import (
+    ApprovalReason,
+    EventKind,
+    Grader,
+    ProfileSource,
+    TaskKind,
+    TaskSource,
+    TaskStatus,
+)
 
 
 class Plan(BaseModel):
@@ -25,10 +33,28 @@ class Review(BaseModel):
     feedback: str
 
 
+class ProfileUpdate(BaseModel):
+    entries: list[str] = Field(description="New lasting preferences, empty if none")
+
+
 class TeamModels(BaseModel):
     planner: str
     worker: str
     reviewer: str
+    learner: str
+
+
+class Learning(BaseModel):
+    task_id: str
+    source: ProfileSource
+    material: str
+    model: str
+
+
+class ProfileEntriesInput(BaseModel):
+    task_id: str
+    source: ProfileSource
+    entries: list[str]
 
 
 class WorkflowInput(BaseModel):
@@ -76,6 +102,12 @@ class GradeInput(BaseModel):
 class ApprovalInput(BaseModel):
     task_id: str
     reason: ApprovalReason
+    summary: str
+
+
+class ApprovalNotice(BaseModel):
+    approval_id: str
+    task_id: str
     summary: str
 
 

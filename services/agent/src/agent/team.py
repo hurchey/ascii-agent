@@ -7,7 +7,7 @@ from temporalio.openai_agents import TemporalWorkerEnvValue
 from temporalio.openai_agents.workflow import activity_as_tool
 
 from agent.activities import web_search
-from agent.schemas import CodeResult, Plan, Review
+from agent.schemas import CodeResult, Plan, ProfileUpdate, Review
 
 PLANNER = """You are the main agent. Read Eric's request and write a short plan.
 Choose kind "code" when the work changes files in a GitHub repo, and give the repo as owner/name.
@@ -28,6 +28,12 @@ Never print the token. Return the branch, a pull request title and body, and a s
 REVIEWER = """You review another agent's work against Eric's request and the plan.
 Score 1 to 5. Pass only if the work fully answers the request with no errors.
 Give concrete feedback the worker can act on."""
+
+
+LEARNER = """You keep Eric's preference profile. From the material, extract lasting preferences
+about how Eric writes, decides, and wants work done. Keep only preferences that apply beyond this
+one task. Write each as one short imperative sentence. Skip anything already in the profile.
+Return an empty list when there is nothing new."""
 
 
 def with_profile(instructions: str, profile: list[str]) -> str:
@@ -60,6 +66,15 @@ def coder(model: str, profile: list[str], repo: str, branch: str) -> SandboxAgen
         instructions=with_profile(CODER.format(repo=repo, branch=branch), profile),
         output_type=CodeResult,
         default_manifest=Manifest(environment=Environment(value={"GH_TOKEN": token})),
+    )
+
+
+def learner(model: str, profile: list[str]) -> Agent:
+    return Agent(
+        name="learner",
+        model=model,
+        instructions=with_profile(LEARNER, profile),
+        output_type=ProfileUpdate,
     )
 
 

@@ -3,11 +3,12 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { Button } from "@/components/ascii/button";
 import { Panel } from "@/components/ascii/panel";
+import { PromptInput } from "@/components/ascii/prompt-input";
 import { LiveEvents } from "@/components/console/live-events";
 import { Status } from "@/components/console/status";
 import { getTask } from "@/lib/agent-api";
 import { requireOwner } from "@/lib/session";
-import { decideAction } from "../../actions";
+import { decideAction, feedbackAction } from "../../actions";
 
 export const metadata: Metadata = {
   title: "task | ascii-agent",
@@ -106,6 +107,28 @@ async function TaskView({ params }: Pick<PageProps<"/console/tasks/[id]">, "para
       {task.result && (
         <Panel title="result">
           <p className="whitespace-pre-wrap">{task.result}</p>
+        </Panel>
+      )}
+
+      {finished && (
+        <Panel title="rate this result">
+          <form action={feedbackAction} className="flex flex-col">
+            {/* A disabled default button stops Enter in the text box from submitting a score. */}
+            <button type="submit" disabled hidden aria-hidden />
+            <input type="hidden" name="taskId" value={task.id} />
+            <PromptInput
+              name="feedback"
+              aria-label="Feedback"
+              placeholder="what to do differently..."
+            />
+            <div className="mt-row flex flex-wrap gap-x-[2ch]">
+              {[1, 2, 3, 4, 5].map((score) => (
+                <Button key={score} type="submit" name="score" value={score}>
+                  {score}
+                </Button>
+              ))}
+            </div>
+          </form>
         </Panel>
       )}
     </>

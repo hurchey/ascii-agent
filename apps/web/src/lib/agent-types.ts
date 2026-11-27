@@ -45,6 +45,14 @@ const Grade = z.object({
   feedback: z.string(),
 });
 
+export const ProfileEntry = z.object({
+  id: z.number(),
+  content: z.string(),
+  source: z.enum(["console", "discord", "approval", "github", "review"]),
+  created_at: timestamp,
+});
+export type ProfileEntry = z.infer<typeof ProfileEntry>;
+
 export const TaskDetail = TaskSummary.extend({
   repo: z.string().nullable(),
   plan: z.string().nullable(),

@@ -5,7 +5,7 @@ import { Panel } from "@/components/ascii/panel";
 import { PromptInput } from "@/components/ascii/prompt-input";
 import { SignOutButton } from "@/components/console/auth-buttons";
 import { Status } from "@/components/console/status";
-import { listTasks } from "@/lib/agent-api";
+import { getProfile, listTasks } from "@/lib/agent-api";
 import { requireOwner } from "@/lib/session";
 import { createTaskAction } from "./actions";
 
@@ -30,17 +30,41 @@ export default function ConsolePage() {
           />
         </form>
       </Panel>
-      <Suspense fallback={<TasksFallback />}>
+      <Suspense fallback={<Loading title="tasks" />}>
         <TaskList />
+      </Suspense>
+      <Suspense fallback={<Loading title="profile" />}>
+        <Profile />
       </Suspense>
     </main>
   );
 }
 
-function TasksFallback() {
+function Loading({ title }: { title: string }) {
   return (
-    <Panel title="tasks">
+    <Panel title={title}>
       <p className="text-dim">loading...</p>
+    </Panel>
+  );
+}
+
+async function Profile() {
+  await requireOwner();
+  const entries = await getProfile();
+  return (
+    <Panel title="what I've learned about you">
+      {entries.length === 0 ? (
+        <p className="text-dim">nothing yet. rate finished tasks to teach me.</p>
+      ) : (
+        <ul>
+          {entries.map((entry) => (
+            <li key={entry.id} className="flex gap-col">
+              <span className="w-[9ch] shrink-0 text-dim">{entry.source}</span>
+              <span>{entry.content}</span>
+            </li>
+          ))}
+        </ul>
+      )}
     </Panel>
   );
 }

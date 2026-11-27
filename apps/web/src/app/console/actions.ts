@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { createTask, decideApproval } from "@/lib/agent-api";
+import { createTask, decideApproval, giveFeedback } from "@/lib/agent-api";
 import { requireOwner } from "@/lib/session";
 
 const Prompt = z.string().trim().min(1).max(10_000);
@@ -18,6 +18,19 @@ const DecisionForm = z.object({
   approvalId: z.uuid(),
   decision: z.enum(["approve", "reject"]),
 });
+
+const FeedbackForm = z.object({
+  taskId: z.uuid(),
+  score: z.coerce.number().int().min(1).max(5),
+  feedback: z.string().trim().max(4_000),
+});
+
+export async function feedbackAction(formData: FormData) {
+  await requireOwner();
+  const { taskId, score, feedback } = FeedbackForm.parse(Object.fromEntries(formData));
+  await giveFeedback(taskId, score, feedback);
+  redirect(`/console/tasks/${taskId}`);
+}
 
 export async function decideAction(formData: FormData) {
   await requireOwner();

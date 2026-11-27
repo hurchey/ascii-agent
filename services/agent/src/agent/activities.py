@@ -8,6 +8,7 @@ from openai import AsyncOpenAI
 from sqlalchemy import func, select
 from temporalio import activity
 
+from agent import discord
 from agent.config import get_settings
 from agent.db import get_sessionmaker
 from agent.models import (
@@ -21,9 +22,11 @@ from agent.models import (
 )
 from agent.schemas import (
     ApprovalInput,
+    ApprovalNotice,
     Decision,
     EventInput,
     GradeInput,
+    ProfileEntriesInput,
     PullRequestInput,
     TaskSnapshot,
     TaskUpdate,
@@ -96,6 +99,15 @@ async def load_profile() -> list[str]:
 
 
 @activity.defn
+async def save_profile_entries(request: ProfileEntriesInput) -> None:
+    async with get_sessionmaker().begin() as session:
+        session.add_all(
+            ProfileEntry(content=entry, source=request.source, task_id=uuid.UUID(request.task_id))
+            for entry in request.entries
+        )
+
+
+@activity.defn
 async def spend_today() -> float:
     start = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
     async with get_sessionmaker()() as session:
@@ -147,6 +159,11 @@ async def create_approval(request: ApprovalInput) -> str:
         session.add(approval)
         await session.flush()
         return str(approval.id)
+
+
+@activity.defn
+async def notify_approval(notice: ApprovalNotice) -> None:
+    await discord.send_approval_dm(notice.approval_id, notice.task_id, notice.summary)
 
 
 @activity.defn
@@ -209,10 +226,12 @@ ACTIVITIES = [
     update_task,
     add_event,
     load_profile,
+    save_profile_entries,
     spend_today,
     record_usage,
     save_grade,
     create_approval,
+    notify_approval,
     resolve_approval,
     web_search,
     open_pull_request,

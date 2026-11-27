@@ -1,0 +1,148 @@
+import asyncio
+from enum import IntEnum
+
+import httpx
+from nacl.exceptions import BadSignatureError
+from nacl.signing import VerifyKey
+from pydantic import BaseModel
+
+from agent.config import get_settings
+
+DISCORD_API = "https://discord.com/api/v10"
+APPROVE = "approve"
+REJECT = "reject"
+
+
+class InteractionType(IntEnum):
+    PING = 1
+    APPLICATION_COMMAND = 2
+    MESSAGE_COMPONENT = 3
+
+
+class ResponseType(IntEnum):
+    PONG = 1
+    CHANNEL_MESSAGE = 4
+    UPDATE_MESSAGE = 7
+
+
+class DiscordUser(BaseModel):
+    id: str
+
+
+class DiscordMember(BaseModel):
+    user: DiscordUser
+
+
+class CommandOption(BaseModel):
+    name: str
+    value: str
+
+
+class InteractionData(BaseModel):
+    name: str | None = None
+    custom_id: str | None = None
+    options: list[CommandOption] = []
+
+
+class Interaction(BaseModel):
+    type: InteractionType
+    data: InteractionData | None = None
+    user: DiscordUser | None = None
+    member: DiscordMember | None = None
+
+    @property
+    def user_id(self) -> str | None:
+        if self.member is not None:
+            return self.member.user.id
+        return self.user.id if self.user is not None else None
+
+
+def verify_signature(body: bytes, signature: str, timestamp: str) -> bool:
+    key = VerifyKey(bytes.fromhex(get_settings().discord_public_key))
+    try:
+        key.verify(timestamp.encode() + body, bytes.fromhex(signature))
+    except (BadSignatureError, ValueError):
+        return False
+    return True
+
+
+def bot_headers() -> dict[str, str]:
+    return {"Authorization": f"Bot {get_settings().discord_bot_token.get_secret_value()}"}
+
+
+def task_url(task_id: str) -> str:
+    return f"{get_settings().console_url}/console/tasks/{task_id}"
+
+
+async def send_approval_dm(approval_id: str, task_id: str, summary: str) -> None:
+    settings = get_settings()
+    async with httpx.AsyncClient(base_url=DISCORD_API, headers=bot_headers()) as client:
+        channel = await client.post(
+            "/users/@me/channels", json={"recipient_id": settings.discord_owner_id}
+        )
+        channel.raise_for_status()
+        message = await client.post(
+            f"/channels/{channel.json()['id']}/messages",
+            json={
+                "content": f"**needs you**\n{summary}",
+                "components": [
+                    {
+                        "type": 1,
+                        "components": [
+                            {
+                                "type": 2,
+                                "style": 3,
+                                "label": "approve",
+                                "custom_id": f"{APPROVE}:{approval_id}",
+                            },
+                            {
+                                "type": 2,
+                                "style": 4,
+                                "label": "reject",
+                                "custom_id": f"{REJECT}:{approval_id}",
+                            },
+                            {
+                                "type": 2,
+                                "style": 5,
+                                "label": "open in console",
+                                "url": task_url(task_id),
+                            },
+                        ],
+                    }
+                ],
+            },
+        )
+        message.raise_for_status()
+
+
+COMMANDS = [
+    {
+        "name": "task",
+        "description": "Give the agent a task",
+        "options": [
+            {"type": 3, "name": "prompt", "description": "What to do", "required": True},
+        ],
+        "integration_types": [0, 1],
+        "contexts": [0, 1, 2],
+    },
+    {
+        "name": "status",
+        "description": "Show recent tasks",
+        "integration_types": [0, 1],
+        "contexts": [0, 1, 2],
+    },
+]
+
+
+async def register_commands() -> None:
+    settings = get_settings()
+    async with httpx.AsyncClient(base_url=DISCORD_API, headers=bot_headers()) as client:
+        response = await client.put(
+            f"/applications/{settings.discord_application_id}/commands", json=COMMANDS
+        )
+        response.raise_for_status()
+        print(f"registered {len(response.json())} commands")
+
+
+if __name__ == "__main__":
+    asyncio.run(register_commands())

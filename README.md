@@ -60,7 +60,7 @@ See [docs/architecture.md](docs/architecture.md) for how the parts fit together.
 
 ## Run locally
 
-Requires Node 22 or later and pnpm.
+Requires Node 22 or later, pnpm, [uv](https://docs.astral.sh/uv/), and the [Temporal CLI](https://docs.temporal.io/cli).
 
 ```sh
 pnpm install
@@ -68,6 +68,19 @@ pnpm dev
 ```
 
 Open http://localhost:3001. The design system lives at `/design`.
+
+The console also needs the agent service and a local Temporal server:
+
+```sh
+temporal server start-dev
+cd services/agent
+uv run alembic upgrade head
+uv run uvicorn agent.api:app --env-file .env --port 8000
+```
+
+`services/agent/.env` needs `DATABASE_URL`, `AI_GATEWAY_API_KEY`, `GITHUB_TOKEN`, `AGENT_API_SECRET`, `VERCEL_OIDC_TOKEN`, and the Discord values `DISCORD_APPLICATION_ID`, `DISCORD_PUBLIC_KEY`, `DISCORD_BOT_TOKEN`, and `DISCORD_OWNER_ID`. Register the Discord commands once with `uv run python -m agent.discord`.
+
+`apps/web/.env.development.local` needs `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `OWNER_EMAIL`, `AGENT_API_URL`, `AGENT_API_SECRET`, `GITHUB_CLIENT_ID`, and `GITHUB_CLIENT_SECRET`.
 
 ## Status
 
