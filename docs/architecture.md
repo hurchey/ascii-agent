@@ -111,7 +111,7 @@ Training data and model weights never go in this repo.
 
 | Service | Estimated monthly cost |
 | --- | --- |
-| Vercel | Hobby plan |
+| Vercel | Free on the Hobby plan |
 | Railway | $5 Hobby plan, includes $5 usage |
 | Temporal Cloud | About $5 at hobby scale, after $150 starter credits |
 | Neon | Free tier |
