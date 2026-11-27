@@ -61,7 +61,7 @@ export default function DesignPage() {
               disabled
             </Button>
           </div>
-          <p className="mt-row text-dim">Hover inverts, Tab shows a dashed outline.</p>
+          <p className="mt-row text-dim">Hover inverts the colors. Tab shows a dashed outline.</p>
         </Panel>
 
         <Panel title="prompt">

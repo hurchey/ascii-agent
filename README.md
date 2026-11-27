@@ -48,7 +48,7 @@ See [docs/architecture.md](docs/architecture.md) for how the parts fit together.
 - [x] Phase 0: plan the stack and agent design
 - [ ] Phase 1: first version
   - [x] ASCII design system: grid, panels, cursor, canvas background
-  - [ ] Public landing page
+  - [x] Public landing page
   - [ ] Console behind GitHub login
   - [ ] Main agent with one coder or researcher worker and a reviewer model
   - [ ] Discord approvals and commands
