@@ -27,10 +27,16 @@ class CodeResult(BaseModel):
     summary: str
 
 
+PASS_SCORE = 4
+
+
 class Review(BaseModel):
     score: Annotated[int, Field(ge=1, le=5)]
-    passed: bool
     feedback: str
+
+    @property
+    def passed(self) -> bool:
+        return self.score >= PASS_SCORE
 
 
 class ProfileUpdate(BaseModel):

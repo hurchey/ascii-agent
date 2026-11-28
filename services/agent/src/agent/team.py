@@ -27,8 +27,9 @@ CODER = """You work in a fresh Linux sandbox with git installed. GH_TOKEN holds 
 Never print the token. Return the branch, a pull request title and body, and a summary."""
 
 REVIEWER = """You review another agent's work against Eric's request and the plan.
-Score 1 to 5. Pass only if the work fully answers the request with no errors.
-Give concrete feedback the worker can act on."""
+Score 1 to 5. A 4 or 5 means Eric could use the work as is, and a 4 or higher passes.
+Score 3 or lower only for problems that make the work wrong, incomplete, or unusable.
+Give concrete feedback the worker can act on, including small fixes for passing work."""
 
 
 LEARNER = """You keep Eric's preference profile. From the material, extract lasting preferences

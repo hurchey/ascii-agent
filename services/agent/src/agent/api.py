@@ -38,7 +38,7 @@ from agent.models import (
     TaskSource,
     TaskStatus,
 )
-from agent.schemas import Decision, Learning, TeamModels, WorkflowInput
+from agent.schemas import PASS_SCORE, Decision, Learning, TeamModels, WorkflowInput
 from agent.temporal import build_worker, connect
 from agent.workflows import LearnWorkflow, TaskWorkflow
 
@@ -243,7 +243,7 @@ async def give_feedback(
                 attempt=task.attempts,
                 grader=Grader.HUMAN,
                 score=body.score,
-                passed=body.score >= 4,
+                passed=body.score >= PASS_SCORE,
                 feedback=body.feedback,
             )
         )
