@@ -1,5 +1,6 @@
+from collections.abc import Awaitable, Callable
 from datetime import timedelta
-from typing import assert_never
+from typing import Any, assert_never, overload
 
 from temporalio import workflow
 from temporalio.exceptions import ApplicationError
@@ -32,7 +33,6 @@ with workflow.unsafe.imports_passed_through():
         ProfileUpdate,
         PullRequestInput,
         Review,
-        TaskSnapshot,
         TaskUpdate,
         UsageInput,
         WorkflowInput,
@@ -44,9 +44,21 @@ SANDBOX_TIMEOUT = timedelta(minutes=30)
 REVIEW_DIFF_LIMIT = 60_000
 
 
+_NO_ARG = object()
+
+
+@overload
+async def run_activity[R](fn: Callable[[], Awaitable[R]]) -> R: ...
+@overload
+async def run_activity[A, R](fn: Callable[[A], Awaitable[R]], arg: A) -> R: ...
+async def run_activity(fn: Callable[..., Awaitable[Any]], arg: Any = _NO_ARG) -> Any:
+    args = [] if arg is _NO_ARG else [arg]
+    return await workflow.execute_activity(fn, args=args, start_to_close_timeout=ACTIVITY_TIMEOUT)
+
+
 async def record_usage(task_id: str, agent: Agent, result: RunResult) -> None:
     usage = result.context_wrapper.usage
-    await workflow.execute_activity(
+    await run_activity(
         activities.record_usage,
         UsageInput(
             task_id=task_id,
@@ -54,23 +66,19 @@ async def record_usage(task_id: str, agent: Agent, result: RunResult) -> None:
             input_tokens=usage.input_tokens,
             output_tokens=usage.output_tokens,
         ),
-        start_to_close_timeout=ACTIVITY_TIMEOUT,
     )
 
 
 async def learn(learning: Learning) -> list[str]:
-    profile = await workflow.execute_activity(
-        activities.load_profile, start_to_close_timeout=ACTIVITY_TIMEOUT
-    )
+    profile = await run_activity(activities.load_profile)
     agent = team.learner(learning.model, profile)
     result = await Runner.run(agent, learning.material)
     await record_usage(learning.task_id, agent, result)
     entries = result.final_output_as(ProfileUpdate, raise_if_incorrect_type=True).entries
     if entries:
-        await workflow.execute_activity(
+        await run_activity(
             activities.save_profile_entries,
             ProfileEntriesInput(task_id=learning.task_id, source=learning.source, entries=entries),
-            start_to_close_timeout=ACTIVITY_TIMEOUT,
         )
     return entries
 
@@ -107,16 +115,12 @@ class TaskWorkflow:
             raise ApplicationError(f"Task failed: {cause}", non_retryable=True) from error
 
     async def _run_task(self) -> None:
-        task = await workflow.execute_activity(
-            activities.get_task, self._input.task_id, start_to_close_timeout=ACTIVITY_TIMEOUT
-        )
-        self._profile = await workflow.execute_activity(
-            activities.load_profile, start_to_close_timeout=ACTIVITY_TIMEOUT
-        )
+        prompt = (await run_activity(activities.get_task, self._input.task_id)).prompt
+        self._profile = await run_activity(activities.load_profile)
 
         await self._update(status=TaskStatus.PLANNING)
         plan = await self._run_agent(
-            team.planner(self._input.models.planner, self._profile), task.prompt, Plan
+            team.planner(self._input.models.planner, self._profile), prompt, Plan
         )
         plan_text = "\n".join([plan.summary, *(f"{i}. {s}" for i, s in enumerate(plan.steps, 1))])
         await self._update(kind=plan.kind, repo=plan.repo, plan=plan_text)
@@ -130,8 +134,8 @@ class TaskWorkflow:
             for _ in range(MAX_ATTEMPTS):
                 attempts += 1
                 await self._update(status=TaskStatus.RUNNING, attempts=attempts)
-                work, pr_url = await self._work(task, plan, plan_text, feedback, pr_url)
-                review = await self._review(task, plan_text, work, attempts)
+                work, pr_url = await self._work(prompt, plan, plan_text, feedback, pr_url)
+                review = await self._review(prompt, plan_text, work, attempts)
                 if review.passed:
                     passed = True
                     break
@@ -143,17 +147,15 @@ class TaskWorkflow:
                 f"Failed review {attempts} times. Approve to give up, reject to try again.",
             )
             if gave_up:
-                await self._finish(task, TaskStatus.FAILED)
+                await self._finish(prompt, TaskStatus.FAILED)
                 return
 
         if pr_url is not None and await self._ask(ApprovalReason.MERGE_PR, f"Merge {pr_url}?"):
-            await workflow.execute_activity(
-                activities.merge_pull_request, pr_url, start_to_close_timeout=ACTIVITY_TIMEOUT
-            )
+            await run_activity(activities.merge_pull_request, pr_url)
             await self._event(EventKind.RESULT, f"merged {pr_url}")
-        await self._finish(task, TaskStatus.DONE)
+        await self._finish(prompt, TaskStatus.DONE)
 
-    async def _finish(self, task: TaskSnapshot, status: TaskStatus) -> None:
+    async def _finish(self, prompt: str, status: TaskStatus) -> None:
         # Only Eric's own decisions reveal his preferences, so learn nothing without them.
         if self._decisions_made:
             decisions = "\n".join(f"- {note}" for note in self._decisions_made)
@@ -161,7 +163,7 @@ class TaskWorkflow:
                 Learning(
                     task_id=self._input.task_id,
                     source=ProfileSource.APPROVAL,
-                    material=f"Eric's request:\n{task.prompt}\n\nEric's decisions:\n{decisions}",
+                    material=f"Eric's request:\n{prompt}\n\nEric's decisions:\n{decisions}",
                     model=self._input.models.learner,
                 )
             )
@@ -171,22 +173,22 @@ class TaskWorkflow:
 
     async def _work(
         self,
-        task: TaskSnapshot,
+        prompt: str,
         plan: Plan,
         plan_text: str,
         feedback: str | None,
         pr_url: str | None,
     ) -> tuple[str, str | None]:
-        prompt = f"Request:\n{task.prompt}\n\nPlan:\n{plan_text}"
+        brief = f"Request:\n{prompt}\n\nPlan:\n{plan_text}"
         if feedback:
-            prompt += f"\n\nReviewer feedback on the last attempt:\n{feedback}"
+            brief += f"\n\nReviewer feedback on the last attempt:\n{feedback}"
         models = self._input.models
 
         match plan.kind:
             case TaskKind.RESEARCH:
                 report = await self._run_agent(
                     team.researcher(models.worker, self._profile, workflow.now().date()),
-                    prompt,
+                    brief,
                     str,
                 )
                 await self._update(result=report)
@@ -206,13 +208,13 @@ class TaskWorkflow:
                 )
                 result = await self._run_agent(
                     team.coder(models.worker, self._profile, plan.repo, branch),
-                    prompt,
+                    brief,
                     CodeResult,
                     run_config=RunConfig(sandbox=sandbox),
                     max_turns=60,
                 )
                 if pr_url is None:
-                    pr_url = await workflow.execute_activity(
+                    pr_url = await run_activity(
                         activities.open_pull_request,
                         PullRequestInput(
                             repo=plan.repo,
@@ -220,31 +222,27 @@ class TaskWorkflow:
                             title=result.pr_title,
                             body=result.pr_body,
                         ),
-                        start_to_close_timeout=ACTIVITY_TIMEOUT,
                     )
                     await self._update(pr_url=pr_url)
                 await self._update(result=result.summary)
                 await self._event(EventKind.RESULT, f"pushed {result.branch}: {pr_url}")
-                diff = await workflow.execute_activity(
-                    activities.pull_request_diff, pr_url, start_to_close_timeout=ACTIVITY_TIMEOUT
-                )
+                diff = await run_activity(activities.pull_request_diff, pr_url)
                 return f"{result.summary}\n\nDiff:\n{diff[:REVIEW_DIFF_LIMIT]}", pr_url
             case _:
                 assert_never(plan.kind)
 
-    async def _review(self, task: TaskSnapshot, plan_text: str, work: str, attempt: int) -> Review:
+    async def _review(self, prompt: str, plan_text: str, work: str, attempt: int) -> Review:
         await self._update(status=TaskStatus.REVIEWING)
         review = await self._run_agent(
             team.reviewer(self._input.models.reviewer, self._profile),
-            f"Request:\n{task.prompt}\n\nPlan:\n{plan_text}\n\nWork:\n{work}",
+            f"Request:\n{prompt}\n\nPlan:\n{plan_text}\n\nWork:\n{work}",
             Review,
         )
-        await workflow.execute_activity(
+        await run_activity(
             activities.save_grade,
             GradeInput(
                 task_id=self._input.task_id, attempt=attempt, grader=Grader.REVIEWER, review=review
             ),
-            start_to_close_timeout=ACTIVITY_TIMEOUT,
         )
         verdict = "passed" if review.passed else "failed"
         await self._event(EventKind.REVIEW, f"{verdict} {review.score}/5: {review.feedback}")
@@ -266,9 +264,7 @@ class TaskWorkflow:
     async def _check_budget(self) -> None:
         if self._over_cap_approved:
             return
-        spent = await workflow.execute_activity(
-            activities.spend_today, start_to_close_timeout=ACTIVITY_TIMEOUT
-        )
+        spent = await run_activity(activities.spend_today)
         cap = self._input.daily_spend_cap_usd
         if spent < cap:
             return
@@ -279,23 +275,20 @@ class TaskWorkflow:
         self._over_cap_approved = True
 
     async def _ask(self, reason: ApprovalReason, summary: str) -> bool:
-        approval_id = await workflow.execute_activity(
+        task_id = self._input.task_id
+        approval_id = await run_activity(
             activities.create_approval,
-            ApprovalInput(task_id=self._input.task_id, reason=reason, summary=summary),
-            start_to_close_timeout=ACTIVITY_TIMEOUT,
+            ApprovalInput(task_id=task_id, reason=reason, summary=summary),
         )
-        await workflow.execute_activity(
+        await run_activity(
             activities.notify_approval,
-            ApprovalNotice(approval_id=approval_id, task_id=self._input.task_id, summary=summary),
-            start_to_close_timeout=ACTIVITY_TIMEOUT,
+            ApprovalNotice(approval_id=approval_id, task_id=task_id, summary=summary),
         )
         await self._update(status=TaskStatus.AWAITING_APPROVAL)
         await self._event(EventKind.APPROVAL, f"waiting: {summary}")
         await workflow.wait_condition(lambda: approval_id in self._decisions)
         decision = self._decisions.pop(approval_id)
-        await workflow.execute_activity(
-            activities.resolve_approval, decision, start_to_close_timeout=ACTIVITY_TIMEOUT
-        )
+        await run_activity(activities.resolve_approval, decision)
         verdict = "approved" if decision.approved else "rejected"
         note = f": {decision.note}" if decision.note else ""
         await self._event(EventKind.APPROVAL, f"{verdict}{note}")
@@ -313,23 +306,22 @@ class TaskWorkflow:
         pr_url: str | None = None,
         attempts: int | None = None,
     ) -> None:
-        update = TaskUpdate(
-            task_id=self._input.task_id,
-            status=status,
-            kind=kind,
-            repo=repo,
-            plan=plan,
-            result=result,
-            pr_url=pr_url,
-            attempts=attempts,
-        )
-        await workflow.execute_activity(
-            activities.update_task, update, start_to_close_timeout=ACTIVITY_TIMEOUT
+        await run_activity(
+            activities.update_task,
+            TaskUpdate(
+                task_id=self._input.task_id,
+                status=status,
+                kind=kind,
+                repo=repo,
+                plan=plan,
+                result=result,
+                pr_url=pr_url,
+                attempts=attempts,
+            ),
         )
 
     async def _event(self, kind: EventKind, message: str) -> None:
-        await workflow.execute_activity(
+        await run_activity(
             activities.add_event,
             EventInput(task_id=self._input.task_id, kind=kind, message=message),
-            start_to_close_timeout=ACTIVITY_TIMEOUT,
         )

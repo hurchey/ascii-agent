@@ -8,9 +8,10 @@ from typing import Annotated, assert_never
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import selectinload
 from temporalio.client import Client
 
 from agent.config import get_settings
@@ -83,7 +84,11 @@ class TaskCreate(BaseModel):
     source: TaskSource = TaskSource.CONSOLE
 
 
-class TaskSummary(BaseModel):
+class OrmModel(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+
+class TaskSummary(OrmModel):
     id: uuid.UUID
     prompt: str
     status: TaskStatus
@@ -92,21 +97,21 @@ class TaskSummary(BaseModel):
     created_at: datetime
 
 
-class EventOut(BaseModel):
+class EventOut(OrmModel):
     id: int
     kind: EventKind
     message: str
     created_at: datetime
 
 
-class ApprovalOut(BaseModel):
+class ApprovalOut(OrmModel):
     id: uuid.UUID
     reason: ApprovalReason
     summary: str
     status: ApprovalStatus
 
 
-class GradeOut(BaseModel):
+class GradeOut(OrmModel):
     id: int
     grader: Grader
     attempt: int
@@ -140,15 +145,21 @@ class WaitlistIn(BaseModel):
     note: Annotated[str, Field(max_length=1_000)] = ""
 
 
-class ProfileEntryOut(BaseModel):
+class ProfileEntryOut(OrmModel):
     id: int
     content: str
     source: ProfileSource
     created_at: datetime
 
 
-def summary(task: Task) -> TaskSummary:
-    return TaskSummary.model_validate(task, from_attributes=True)
+def workflow_id(task_id: uuid.UUID) -> str:
+    return f"task-{task_id}"
+
+
+async def recent_tasks(limit: int) -> list[Task]:
+    async with get_sessionmaker()() as session:
+        tasks = await session.scalars(select(Task).order_by(Task.created_at.desc()).limit(limit))
+        return list(tasks)
 
 
 async def start_task(client: Client, prompt: str, source: TaskSource) -> Task:
@@ -168,7 +179,7 @@ async def start_task(client: Client, prompt: str, source: TaskSource) -> Task:
             ),
             daily_spend_cap_usd=settings.daily_spend_cap_usd,
         ),
-        id=f"task-{task.id}",
+        id=workflow_id(task.id),
         task_queue=settings.task_queue,
     )
     return task
@@ -181,7 +192,7 @@ async def decide(client: Client, approval_id: uuid.UUID, decision: DecisionIn) -
         raise HTTPException(status_code=404, detail="Approval not found")
     if approval.status != ApprovalStatus.PENDING:
         raise HTTPException(status_code=409, detail=f"Approval already {approval.status}")
-    handle = client.get_workflow_handle(f"task-{approval.task_id}")
+    handle = client.get_workflow_handle(workflow_id(approval.task_id))
     await handle.signal(
         TaskWorkflow.decide,
         Decision(approval_id=str(approval_id), approved=decision.approved, note=decision.note),
@@ -195,45 +206,29 @@ async def health() -> dict[str, str]:
 
 @app.post("/tasks", dependencies=[Authorized], status_code=201)
 async def create_task(body: TaskCreate, client: TemporalClient) -> TaskSummary:
-    return summary(await start_task(client, body.prompt, body.source))
+    return TaskSummary.model_validate(await start_task(client, body.prompt, body.source))
 
 
 @app.get("/tasks", dependencies=[Authorized])
 async def list_tasks() -> list[TaskSummary]:
-    async with get_sessionmaker()() as session:
-        tasks = await session.scalars(select(Task).order_by(Task.created_at.desc()).limit(50))
-        return [summary(task) for task in tasks]
+    return [TaskSummary.model_validate(task) for task in await recent_tasks(50)]
 
 
 @app.get("/tasks/{task_id}", dependencies=[Authorized])
 async def get_task(task_id: uuid.UUID) -> TaskDetail:
     async with get_sessionmaker()() as session:
-        task = await session.get(Task, task_id)
+        task = await session.get(
+            Task,
+            task_id,
+            options=[
+                selectinload(Task.events),
+                selectinload(Task.approvals),
+                selectinload(Task.grades),
+            ],
+        )
         if task is None:
             raise HTTPException(status_code=404, detail="Task not found")
-        events = await session.scalars(
-            select(TaskEvent).where(TaskEvent.task_id == task_id).order_by(TaskEvent.id)
-        )
-        approvals = await session.scalars(
-            select(Approval).where(Approval.task_id == task_id).order_by(Approval.created_at)
-        )
-        grades = await session.scalars(
-            select(Grade).where(Grade.task_id == task_id).order_by(Grade.id)
-        )
-        return TaskDetail.model_validate(
-            {
-                **summary(task).model_dump(),
-                "repo": task.repo,
-                "plan": task.plan,
-                "result": task.result,
-                "attempts": task.attempts,
-                "events": [EventOut.model_validate(e, from_attributes=True) for e in events],
-                "approvals": [
-                    ApprovalOut.model_validate(a, from_attributes=True) for a in approvals
-                ],
-                "grades": [GradeOut.model_validate(g, from_attributes=True) for g in grades],
-            }
-        )
+        return TaskDetail.model_validate(task)
 
 
 @app.post("/tasks/{task_id}/feedback", dependencies=[Authorized], status_code=202)
@@ -292,7 +287,7 @@ async def get_profile() -> list[ProfileEntryOut]:
         entries = await session.scalars(
             select(ProfileEntry).where(ProfileEntry.active).order_by(ProfileEntry.id.desc())
         )
-        return [ProfileEntryOut.model_validate(e, from_attributes=True) for e in entries]
+        return [ProfileEntryOut.model_validate(entry) for entry in entries]
 
 
 @app.get("/tasks/{task_id}/events", dependencies=[Authorized])
@@ -309,7 +304,7 @@ async def stream_events(task_id: uuid.UUID, after: int = 0) -> StreamingResponse
                 )
             for row in rows:
                 last_id = row.id
-                event = EventOut.model_validate(row, from_attributes=True)
+                event = EventOut.model_validate(row)
                 yield f"id: {row.id}\ndata: {event.model_dump_json()}\n\n"
             if status is None or status in FINISHED:
                 yield "event: end\ndata: {}\n\n"
@@ -333,11 +328,7 @@ async def discord_command(client: Client, data: InteractionData) -> dict[str, ob
             task = await start_task(client, prompt, TaskSource.DISCORD)
             content = f"queued: {prompt}\n{task_url(str(task.id))}"
         case "status":
-            async with get_sessionmaker()() as session:
-                tasks = await session.scalars(
-                    select(Task).order_by(Task.created_at.desc()).limit(5)
-                )
-                lines = [f"`{task.status}` {task.prompt[:80]}" for task in tasks]
+            lines = [f"`{task.status}` {task.prompt[:80]}" for task in await recent_tasks(5)]
             content = "\n".join(lines) or "no tasks yet"
         case _:
             content = f"unknown command: {data.name}"

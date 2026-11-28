@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Suspense } from "react";
+import { type ReactNode, Suspense } from "react";
 import { AsciiScene } from "@/components/ascii/ascii-scene";
 import { AsciiHeading } from "@/components/ascii/ascii-heading";
 import { ButtonLink } from "@/components/ascii/button";
@@ -15,6 +15,7 @@ const NAV = [
   { href: "#how", label: "how it works" },
   { href: "#use-cases", label: "use cases" },
   { href: "#plans", label: "plans" },
+  { href: REPO_URL, label: "github ↗" },
 ];
 
 const REQUEST = "add multiply(a, b) to calc.py with a test";
@@ -82,6 +83,23 @@ const PLANS = [
   },
 ];
 
+function LandingSection({
+  id,
+  title,
+  children,
+}: {
+  id?: string;
+  title: string;
+  children: ReactNode;
+}) {
+  return (
+    <section id={id} className="flex scroll-mt-[4rlh] flex-col gap-row">
+      <AsciiHeading level={2} text={title} />
+      {children}
+    </section>
+  );
+}
+
 export default function Home() {
   return (
     <>
@@ -103,9 +121,6 @@ export default function Home() {
                 {label}
               </a>
             ))}
-            <a href={REPO_URL} className="hidden text-dim hover:text-fg md:inline">
-              github ↗
-            </a>
             <ButtonLink href="/console">console</ButtonLink>
           </div>
         </div>
@@ -131,8 +146,7 @@ export default function Home() {
           </div>
         </header>
 
-        <section className="flex flex-col gap-row">
-          <AsciiHeading level={2} text="Same request, different answer" />
+        <LandingSection title="Same request, different answer">
           <p className="text-dim">
             <span className="text-accent">&gt;</span> {REQUEST}
           </p>
@@ -150,10 +164,9 @@ export default function Home() {
               <pre className="whitespace-pre-wrap">{CHATBOT_REPLY}</pre>
             </Panel>
           </div>
-        </section>
+        </LandingSection>
 
-        <section id="how" className="flex scroll-mt-[4rlh] flex-col gap-row">
-          <AsciiHeading level={2} text="From noise to a pull request" />
+        <LandingSection id="how" title="From noise to a pull request">
           <NoiseToSignal />
           <ol className="grid gap-row md:grid-cols-4 md:gap-x-[2ch]">
             {STEPS.map(({ name, detail }, index) => (
@@ -166,15 +179,13 @@ export default function Home() {
               </li>
             ))}
           </ol>
-        </section>
+        </LandingSection>
 
-        <section id="use-cases" className="flex scroll-mt-[4rlh] flex-col gap-row">
-          <AsciiHeading level={2} text="What it's for" />
+        <LandingSection id="use-cases" title="What it's for">
           <UseCases />
-        </section>
+        </LandingSection>
 
-        <section id="plans" className="flex scroll-mt-[4rlh] flex-col gap-row">
-          <AsciiHeading level={2} text="Plans" />
+        <LandingSection id="plans" title="Plans">
           <div className="grid gap-row md:grid-cols-2">
             {PLANS.map(({ name, price, features, cta }) => (
               <Panel key={name} title={name}>
@@ -192,7 +203,7 @@ export default function Home() {
               </Panel>
             ))}
           </div>
-        </section>
+        </LandingSection>
 
         <footer className="flex flex-wrap justify-between gap-x-[2ch] bg-bg text-dim">
           <Suspense fallback={<span>checking status...</span>}>

@@ -1,12 +1,12 @@
 "use client";
 
 import { Button } from "@/components/ascii/button";
-import { Panel } from "@/components/ascii/panel";
+import { Page, Section } from "@/components/ascii/page";
 
 export default function ConsoleError({ retry }: { error: unknown; retry: () => void }) {
   return (
-    <main className="mx-auto flex max-w-[96ch] flex-col gap-row px-[2ch] py-row">
-      <Panel title="something broke" className="text-error">
+    <Page scene="ERROR">
+      <Section level={1} title="Something broke" className="text-error">
         <p className="text-fg">
           The agent service didn&apos;t respond. It may be restarting. Your last action may not have
           gone through.
@@ -16,7 +16,7 @@ export default function ConsoleError({ retry }: { error: unknown; retry: () => v
             try again
           </Button>
         </div>
-      </Panel>
-    </main>
+      </Section>
+    </Page>
   );
 }

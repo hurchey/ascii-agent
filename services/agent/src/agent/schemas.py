@@ -8,7 +8,6 @@ from agent.models import (
     Grader,
     ProfileSource,
     TaskKind,
-    TaskSource,
     TaskStatus,
 )
 
@@ -71,7 +70,6 @@ class WorkflowInput(BaseModel):
 
 class TaskSnapshot(BaseModel):
     prompt: str
-    source: TaskSource
 
 
 class TaskUpdate(BaseModel):

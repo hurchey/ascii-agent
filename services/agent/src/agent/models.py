@@ -4,7 +4,7 @@ from decimal import Decimal
 from enum import StrEnum
 
 from sqlalchemy import CheckConstraint, DateTime, Enum, ForeignKey, Index, Numeric, func
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
 class TaskSource(StrEnum):
@@ -94,6 +94,9 @@ class Task(Base):
     attempts: Mapped[int] = mapped_column(default=0)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
+    events: Mapped[list["TaskEvent"]] = relationship(order_by="TaskEvent.id", lazy="raise")
+    approvals: Mapped[list["Approval"]] = relationship(order_by="Approval.created_at", lazy="raise")
+    grades: Mapped[list["Grade"]] = relationship(order_by="Grade.id", lazy="raise")
 
 
 class TaskEvent(Base):

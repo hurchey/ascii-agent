@@ -72,7 +72,7 @@ async def model_prices(model: str) -> tuple[Decimal, Decimal]:
 async def get_task(task_id: str) -> TaskSnapshot:
     async with get_sessionmaker()() as session:
         task = await session.get_one(Task, uuid.UUID(task_id))
-        return TaskSnapshot(prompt=task.prompt, source=task.source)
+        return TaskSnapshot(prompt=task.prompt)
 
 
 @activity.defn
