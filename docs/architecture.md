@@ -99,16 +99,36 @@ Everything else runs without me.
 ## Spend limits
 
 - AI Gateway credits are prepaid on the `sincebecause-3377` Vercel account, with auto-recharge off.
-- The agent service tracks spend per task and stops at the daily cap: $5 during phase 1, $20 from phase 2.
+- The agent service tracks spend per task and stops at the daily cap: $5 during phase 1, $20 from phase 3.
 - An AI Gateway budget slightly above the cap is a backstop. Gateway budgets are soft, so the service cap is the real limit.
 - At most 3 agents run at once.
 
 ## Personal model
 
 1. Profile, from phase 1: learned preferences from my console chats, Discord messages, approvals and edits, and GitHub commits and reviews. Every agent gets the profile, whatever the model.
-2. Fine-tuned model, from phase 4: an open-weight model trained on Together AI. Supervised fine-tuning on my writing, then DPO on my approve and reject decisions. It is served from Modal and routed through AI Gateway Private Inference. It drafts in my voice and predicts which approvals I'd accept, so it only pings me when unsure.
+2. Fine-tuned model, from phase 5: an open-weight model trained on Together AI. Supervised fine-tuning on my writing, then DPO on my approve and reject decisions. It is served from Modal and routed through AI Gateway Private Inference. It drafts in my voice and predicts which approvals I'd accept, so it only pings me when unsure.
 
 Training data and model weights never go in this repo.
+
+## Phase 2: multi-user
+
+ascii-agent becomes a product other people can use, built multi-user before goals so goals don't need a rewrite.
+
+- Anyone signs in with GitHub. Better Auth stores users in Neon. Access is invite-only: people join a waitlist and the owner approves them.
+- Users bring their own AI Gateway API key, so model spend bills to their own Vercel account. Keys are encrypted at rest with a server-side key and never shown again.
+- Every task, goal, approval, grade, and profile entry belongs to one user, and the API only returns the caller's own records. Each user sets their own daily spend cap.
+- Repo access comes from an ascii-agent GitHub App that users install on the repos they choose. It replaces the personal access token.
+- Users link Discord with OAuth. Approval DMs come from the shared bot.
+- Each user's profile, and later their fine-tuned model, is private to them.
+
+## Design direction
+
+The ASCII style stays, with restraint borrowed from [Conspectus](https://www.theconspectus.com/):
+
+- A coral accent replaces terminal green. Green stays for success states.
+- Hero and section headlines are large and thin, using light weights of JetBrains Mono that span whole rows.
+- The background is a faint grid of `.` characters. The big animation moves into its own section, where scattered characters organize into waves.
+- The landing page has an announcement bar, a hero with two calls to action, a side-by-side against a plain chatbot, four numbered steps, a use-case list with a live task panel, plans, and a footer status line from the agent API's health check.
 
 ## Hosting cost
 

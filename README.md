@@ -53,10 +53,15 @@ See [docs/architecture.md](docs/architecture.md) for how the parts fit together.
   - [ ] Main agent with one coder or researcher worker and a reviewer model
   - [ ] Discord approvals and commands
   - [ ] Task history with grades, and the personal profile
-- [ ] Phase 2: goals and the autonomous loop
-- [ ] Phase 3: main agent creates new agents, with evals and a model router
-- [ ] Phase 4: fine-tune the personal model
-- [ ] Phase 5: iMessage
+- [ ] Phase 2: multi-user product
+  - [ ] Landing page redesign and waitlist
+  - [ ] GitHub sign-in for everyone, invite-only access
+  - [ ] Per-user data, encrypted AI Gateway keys, and spend caps
+  - [ ] GitHub App for repo access and Discord account linking
+- [ ] Phase 3: goals and the autonomous loop
+- [ ] Phase 4: main agent creates new agents, with evals and a model router
+- [ ] Phase 5: fine-tune the personal model
+- [ ] Phase 6: iMessage
 
 ## Run locally
 
