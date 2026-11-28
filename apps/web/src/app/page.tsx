@@ -1,128 +1,204 @@
+import Link from "next/link";
+import { Suspense } from "react";
 import { ButtonLink } from "@/components/ascii/button";
 import { Hero } from "@/components/ascii/hero";
+import { NoiseToSignal } from "@/components/ascii/noise-to-signal";
 import { Panel } from "@/components/ascii/panel";
+import { TextLink } from "@/components/ascii/text-link";
+import { SystemStatus } from "@/components/landing/system-status";
+import { UseCases } from "@/components/landing/use-cases";
 
 const REPO_URL = "https://github.com/hurchey/ascii-agent";
 
-const FEATURES = [
-  { name: "main agent", detail: "plans each task and picks a worker" },
-  { name: "workers", detail: "a coder opens pull requests, a researcher writes reports" },
-  { name: "reviewer", detail: "a different model checks every result" },
-  { name: "discord", detail: "approvals and commands from my phone" },
-  { name: "personal model", detail: "learns how I write and decide" },
+const NAV = [
+  { href: "#how", label: "how it works" },
+  { href: "#use-cases", label: "use cases" },
+  { href: "#plans", label: "plans" },
 ];
 
-const FLOW = `  me ──> console or discord
-              │
-              v
-         main agent ──> plan
-              │
-      ┌───────┴───────┐
-      v               v
-    coder         researcher
-      │               │
-      └──> reviewer <─┘
-              │
-              v
-   needs a human? ──> discord
-              │
-              v
-   result + grade ──> profile`;
+const REQUEST = "add multiply(a, b) to calc.py with a test";
 
-type PhaseStatus = "done" | "active" | "todo";
-
-const PHASES: { status: PhaseStatus; name: string }[] = [
-  { status: "done", name: "plan the stack and agent design" },
-  { status: "active", name: "first version: console, agent, discord" },
-  { status: "todo", name: "goals and the autonomous loop" },
-  { status: "todo", name: "agents that create agents, evals, router" },
-  { status: "todo", name: "fine-tune the personal model" },
-  { status: "todo", name: "imessage" },
+const AGENT_LOG = [
+  "plan: add multiply and a matching unit test",
+  "sandbox: cloned hurchey/ascii-agent-playground",
+  "tests: python3 -m unittest, 3 passed",
+  "review 1: 3/5, build files were committed",
+  "fixed, tests passed, pushed again",
+  "review 2: 5/5, passed",
+  "pull request #1 opened",
+  "waiting for your approval on discord",
 ];
 
-const PHASE_MARKS: Record<PhaseStatus, { mark: string; className: string }> = {
-  done: { mark: "[x]", className: "text-success" },
-  active: { mark: "[~]", className: "text-warning" },
-  todo: { mark: "[ ]", className: "text-dim" },
-};
+const CHATBOT_REPLY = `Sure! Here's a multiply function
+you can add to calc.py:
 
-const STACK = [
-  { part: "web", tech: "next.js on vercel" },
-  { part: "agents", tech: "python, openai agents sdk" },
-  { part: "durable", tech: "temporal cloud" },
-  { part: "models", tech: "vercel ai gateway" },
-  { part: "sandbox", tech: "vercel sandbox" },
-  { part: "database", tech: "neon postgres" },
+def multiply(a, b):
+    return a * b
+
+Let me know if you'd like tests too.`;
+
+const STEPS = [
+  {
+    name: "plan",
+    detail: "The main agent reads your request and your profile, then writes a plan.",
+  },
+  {
+    name: "work",
+    detail: "A coder works in a sandbox and opens a pull request, or a researcher writes a report.",
+  },
+  {
+    name: "review",
+    detail: "A different model grades the work. Below 4 out of 5, the worker tries again.",
+  },
+  {
+    name: "learn",
+    detail: "Your approvals and ratings become preferences every agent follows.",
+  },
+];
+
+const PLANS = [
+  {
+    name: "individual",
+    price: "free during the beta",
+    features: [
+      "bring your own AI Gateway key",
+      "your own daily spend cap",
+      "approvals on discord",
+      "console and personal profile",
+    ],
+    cta: { href: "/waitlist", label: "join the waitlist" },
+  },
+  {
+    name: "self-host",
+    price: "MIT licensed",
+    features: [
+      "web app on vercel",
+      "agent service anywhere python runs",
+      "your own temporal and postgres",
+      "every line of the source",
+    ],
+    cta: { href: REPO_URL, label: "view the source ↗" },
+  },
 ];
 
 export default function Home() {
   return (
-    <main className="mx-auto flex max-w-[96ch] flex-col gap-row px-[2ch] pb-row">
-      <header className="flex min-h-dvh flex-col justify-center">
-        <h1 className="sr-only">ascii-agent</h1>
-        <Panel title="hello">
-          <Hero />
-          <p className="mt-row">A personal multi-agent system with a website built entirely from ASCII.</p>
-          <p className="mt-row text-dim">
-            A main agent runs a team of agents that research and write code. It keeps working while
-            I&apos;m away and asks me on Discord when a decision needs a human.
-          </p>
-          <div className="mt-row flex flex-wrap gap-x-[2ch]">
-            <ButtonLink href="/console">console</ButtonLink>
-            <ButtonLink href={REPO_URL}>view on github</ButtonLink>
-            <ButtonLink href="/design">design system</ButtonLink>
-          </div>
-        </Panel>
-      </header>
+    <>
+      <Link
+        href="/waitlist"
+        className="block bg-bg py-row text-center text-dim hover:text-accent"
+      >
+        invite-only beta · join the waitlist ↗
+      </Link>
 
-      <div className="grid gap-row md:grid-cols-2">
-        <Panel title="what it does">
-          <ul>
-            {FEATURES.map(({ name, detail }) => (
-              <li key={name}>
-                <span className="text-accent">&gt; {name}</span>
-                <p className="pl-[2ch] text-dim">{detail}</p>
-              </li>
+      <nav className="sticky top-0 z-20 bg-bg">
+        <div className="mx-auto flex max-w-[96ch] items-center justify-between px-[2ch] py-row">
+          <Link href="/" className="font-bold text-accent">
+            ascii-agent
+          </Link>
+          <div className="flex items-center gap-x-[3ch]">
+            {NAV.map(({ href, label }) => (
+              <a key={href} href={href} className="hidden text-dim hover:text-fg md:inline">
+                {label}
+              </a>
             ))}
-          </ul>
-        </Panel>
+            <a href={REPO_URL} className="hidden text-dim hover:text-fg md:inline">
+              github ↗
+            </a>
+            <ButtonLink href="/console">console</ButtonLink>
+          </div>
+        </div>
+      </nav>
 
-        <Panel title="how it works">
-          <pre className="overflow-x-auto">{FLOW}</pre>
-        </Panel>
+      <main className="mx-auto flex max-w-[96ch] flex-col gap-[4rlh] px-[2ch] pb-[2rlh]">
+        <header className="flex min-h-[80dvh] flex-col justify-center bg-bg py-[2rlh]">
+          <h1 className="sr-only">ascii-agent</h1>
+          <Hero />
+          <p className="headline-xl mt-[2rlh]">Agents that keep working while you&apos;re away.</p>
+          <p className="mt-row max-w-[64ch] text-dim">
+            ascii-agent plans, codes, and researches until the job is done, and asks you on
+            Discord when a decision needs a human.
+          </p>
+          <div className="mt-[2rlh] flex flex-wrap gap-x-[3ch]">
+            <ButtonLink href="/waitlist" variant="primary">
+              join the waitlist
+            </ButtonLink>
+            <ButtonLink href={REPO_URL}>view on github ↗</ButtonLink>
+          </div>
+        </header>
 
-        <Panel title="roadmap">
-          <ol>
-            {PHASES.map(({ status, name }, index) => (
-              <li key={name} className="flex gap-col">
-                <span className={`shrink-0 ${PHASE_MARKS[status].className}`}>
-                  {PHASE_MARKS[status].mark}
-                </span>
-                <span className="shrink-0 text-dim">{index}</span>
-                <span>{name}</span>
+        <section className="flex flex-col gap-row">
+          <h2 className="headline-lg">Same request, different answer</h2>
+          <p className="text-dim">
+            <span className="text-accent">&gt;</span> {REQUEST}
+          </p>
+          <div className="grid gap-row md:grid-cols-2">
+            <Panel title="ascii-agent">
+              <ol>
+                {AGENT_LOG.map((line) => (
+                  <li key={line}>
+                    <span className="text-accent">&gt;</span> {line}
+                  </li>
+                ))}
+              </ol>
+            </Panel>
+            <Panel title="a plain chatbot" className="text-dim">
+              <pre className="whitespace-pre-wrap">{CHATBOT_REPLY}</pre>
+            </Panel>
+          </div>
+        </section>
+
+        <section id="how" className="flex scroll-mt-[4rlh] flex-col gap-row">
+          <h2 className="headline-lg">From noise to a pull request</h2>
+          <NoiseToSignal />
+          <ol className="grid gap-row md:grid-cols-4 md:gap-x-[2ch]">
+            {STEPS.map(({ name, detail }, index) => (
+              <li key={name} className="bg-bg">
+                <p>
+                  <span className="text-dim">0{index + 1}</span>{" "}
+                  <span className="font-bold">{name}</span>
+                </p>
+                <p className="text-dim">{detail}</p>
               </li>
             ))}
           </ol>
-        </Panel>
+        </section>
 
-        <Panel title="stack">
-          <dl>
-            {STACK.map(({ part, tech }) => (
-              <div key={part} className="flex gap-col">
-                <dt className="w-[10ch] text-dim">{part}</dt>
-                <dd>{tech}</dd>
-              </div>
+        <section id="use-cases" className="flex scroll-mt-[4rlh] flex-col gap-row">
+          <h2 className="headline-lg">What it&apos;s for</h2>
+          <UseCases />
+        </section>
+
+        <section id="plans" className="flex scroll-mt-[4rlh] flex-col gap-row">
+          <h2 className="headline-lg">Plans</h2>
+          <div className="grid gap-row md:grid-cols-2">
+            {PLANS.map(({ name, price, features, cta }) => (
+              <Panel key={name} title={name}>
+                <p className="text-accent">{price}</p>
+                <ul className="mt-row">
+                  {features.map((feature) => (
+                    <li key={feature}>
+                      <span className="text-dim">+</span> {feature}
+                    </li>
+                  ))}
+                </ul>
+                <div className="mt-row">
+                  <ButtonLink href={cta.href}>{cta.label}</ButtonLink>
+                </div>
+              </Panel>
             ))}
-          </dl>
-        </Panel>
-      </div>
+          </div>
+        </section>
 
-      <footer className="text-center text-dim">
-        built in public · MIT ·{" "}
-        <a href={REPO_URL} className="text-accent underline hover:bg-accent hover:text-bg">
-          source
-        </a>
-      </footer>
-    </main>
+        <footer className="flex flex-wrap justify-between gap-x-[2ch] bg-bg text-dim">
+          <Suspense fallback={<span>checking status...</span>}>
+            <SystemStatus />
+          </Suspense>
+          <span>
+            built in public · MIT · <TextLink href={REPO_URL}>source</TextLink>
+          </span>
+        </footer>
+      </main>
+    </>
   );
 }

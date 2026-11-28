@@ -2,13 +2,10 @@
 
 import { useEffect, useRef } from "react";
 import { BANNER_LINES } from "./banner";
+import { GLYPH_WIDTH, LINE_HEIGHT, NOISE, pick } from "./glyphs";
 
-const NOISE = "!<>-_\\/[]{}=+*^?#%";
 const COLS = Math.max(...BANNER_LINES.map((line) => line.length));
 const ROWS = BANNER_LINES.length;
-// JetBrains Mono glyphs advance 0.6em, and rows are 1.32em tall.
-const GLYPH_WIDTH = 0.6;
-const LINE_HEIGHT = 1.32;
 const SETTLE_MS = 1200;
 const RESCRAMBLE_MS = 400;
 const HOVER_RADIUS = 4;
@@ -19,10 +16,6 @@ type Cell = {
   row: number;
   settleAt: number;
 };
-
-function noiseChar() {
-  return NOISE[Math.floor(Math.random() * NOISE.length)];
-}
 
 export function Hero() {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -68,7 +61,7 @@ export function Hero() {
         const settled = now >= cell.settleAt;
         if (!settled) scrambling = true;
         context.fillStyle = settled ? accent : dim;
-        context.fillText(settled ? cell.char : noiseChar(), cell.col * cellWidth, cell.row * cellHeight);
+        context.fillText(settled ? cell.char : pick(NOISE), cell.col * cellWidth, cell.row * cellHeight);
       }
       return scrambling;
     };

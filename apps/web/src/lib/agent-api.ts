@@ -54,6 +54,23 @@ export async function getProfile(): Promise<ProfileEntry[]> {
   return z.array(ProfileEntry).parse(await response.json());
 }
 
+export async function joinWaitlist(email: string, note: string): Promise<void> {
+  await call("/waitlist", { method: "POST", body: JSON.stringify({ email, note }) });
+}
+
+export async function agentIsHealthy(): Promise<boolean> {
+  try {
+    const response = await fetch(`${env.AGENT_API_URL}/health`, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(3_000),
+    });
+    return response.ok;
+  } catch {
+    // An unreachable agent service is the "offline" state the footer reports.
+    return false;
+  }
+}
+
 export async function streamEvents(taskId: string, after: number): Promise<Response> {
   return call(`/tasks/${taskId}/events?after=${after}`);
 }

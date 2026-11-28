@@ -54,3 +54,16 @@
 @utility snap-cols {
   width: round(down, 100%, 1ch);
 }
+
+/* Sizes are whole multiples of the 16px root, so each line spans whole rows of the grid. */
+@utility headline-xl {
+  font-size: 4rem;
+  font-weight: 200;
+  letter-spacing: -0.03em;
+}
+
+@utility headline-lg {
+  font-size: 2rem;
+  font-weight: 250;
+  letter-spacing: -0.02em;
+}

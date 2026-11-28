@@ -1,24 +1,40 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { LINE_HEIGHT } from "./glyphs";
 
 const RAMP = " .:-=+*#%";
 const FONT_SIZE = 16;
-const CELL_HEIGHT = FONT_SIZE * 1.32;
+const CELL_HEIGHT = FONT_SIZE * LINE_HEIGHT;
 const FRAME_MS = 50;
 const GLOW_RADIUS = 6;
+const READING_HALF_COLS = 50;
+const EDGE_FADE_COLS = 14;
 
-function fieldValue(col: number, row: number, t: number, pointerCol: number, pointerRow: number) {
-  const wave =
+function wave(col: number, row: number, t: number) {
+  const value =
     (Math.sin(col * 0.09 + t * 0.6) +
       Math.sin(row * 0.17 - t * 0.4) +
       Math.sin(col * 0.04 + row * 0.08 + t * 0.25)) /
     3;
-  const base = Math.max(0, (wave + 1) / 2 - 0.55) / 0.45;
+  return Math.max(0, (value + 1) / 2 - 0.55) / 0.45;
+}
+
+function cellChar(
+  col: number,
+  row: number,
+  t: number,
+  busy: number,
+  pointerCol: number,
+  pointerRow: number,
+) {
   // Cells are about twice as tall as they are wide, so halve the column distance for a round glow.
   const distance = Math.hypot((col - pointerCol) * 0.5, row - pointerRow);
   const glow = Math.max(0, 1 - distance / GLOW_RADIUS);
-  return Math.min(1, base + glow * 0.8);
+  const value = Math.min(1, wave(col, row, t) * Math.max(busy, glow) + glow * 0.5);
+  const index = Math.round(value * (RAMP.length - 1));
+  if (index > 0) return RAMP[index];
+  return col % 4 === 0 && row % 2 === 0 ? "." : " ";
 }
 
 export function AsciiBackground() {
@@ -52,13 +68,15 @@ export function AsciiBackground() {
 
     const draw = (time: number) => {
       const t = time / 1000;
+      const hero = Math.max(0, 1 - window.scrollY / window.innerHeight) * 0.8;
       context.clearRect(0, 0, window.innerWidth, window.innerHeight);
       context.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--dim");
       for (let row = 0; row < rows; row++) {
         let line = "";
         for (let col = 0; col < cols; col++) {
-          const value = fieldValue(col, row, t, pointer.col, pointer.row);
-          line += RAMP[Math.round(value * (RAMP.length - 1))];
+          const fromCenter = Math.abs(col - cols / 2) - READING_HALF_COLS;
+          const edge = Math.min(1, Math.max(0, fromCenter / EDGE_FADE_COLS));
+          line += cellChar(col, row, t, Math.max(edge, hero), pointer.col, pointer.row);
         }
         context.fillText(line, 0, row * CELL_HEIGHT);
       }
