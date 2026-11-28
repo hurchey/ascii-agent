@@ -39,8 +39,10 @@ function hash(x: number, y: number) {
 function noise(x: number, y: number) {
   const xi = Math.floor(x);
   const yi = Math.floor(y);
-  const u = (x - xi) * (x - xi) * (3 - 2 * (x - xi));
-  const v = (y - yi) * (y - yi) * (3 - 2 * (y - yi));
+  const xf = x - xi;
+  const yf = y - yi;
+  const u = xf * xf * (3 - 2 * xf);
+  const v = yf * yf * (3 - 2 * yf);
   const a = hash(xi, yi);
   const b = hash(xi + 1, yi);
   const c = hash(xi, yi + 1);
@@ -63,7 +65,8 @@ const CURL_Y = 0.48;
 const SPIRAL_START = 0.03;
 const SPIRAL_GROWTH = 0.085;
 const SPIRAL_TURNS = 1.1;
-const SPIRAL_END = Math.PI * 2 * SPIRAL_TURNS;
+const TAU = Math.PI * 2;
+const SPIRAL_END = TAU * SPIRAL_TURNS;
 const OUTER_ANGLE = Math.PI * 0.62;
 
 type Water = { value: number; calm: boolean };
@@ -73,7 +76,7 @@ function wave(nx: number, ny: number, t: number, aspect: number): Water {
   const y = ny - CURL_Y;
   const radius = Math.hypot(x, y);
   // Unwind the angle so phi runs from the curl's inner tip (0) to where it meets the swell.
-  const base = (((OUTER_ANGLE - Math.atan2(y, x)) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+  const base = (((OUTER_ANGLE - Math.atan2(y, x)) % TAU) + TAU) % TAU;
   const outerPhi = SPIRAL_END - base;
   const thicknessAt = (phi: number) => 0.03 + 0.13 * (phi / SPIRAL_END) ** 1.1;
   const outerEdge = SPIRAL_START + SPIRAL_GROWTH * outerPhi + thicknessAt(outerPhi);
@@ -82,7 +85,7 @@ function wave(nx: number, ny: number, t: number, aspect: number): Water {
     outerPhi >= 0 && radius < outerEdge
       ? 0.16 + 0.34 * fbm(outerPhi * 3 - t * 0.9, radius * 14)
       : 0;
-  for (let phi = outerPhi; phi >= 0; phi -= Math.PI * 2) {
+  for (let phi = outerPhi; phi >= 0; phi -= TAU) {
     const across = (radius - (SPIRAL_START + SPIRAL_GROWTH * phi)) / thicknessAt(phi);
     if (Math.abs(across) > 1) continue;
     const streaks = fbm(phi * 5 - t * 1.4, across * 3 + phi * 2);
