@@ -125,7 +125,7 @@ ascii-agent becomes a product other people can use, built multi-user before goal
 
 The ASCII style stays, with restraint borrowed from [Conspectus](https://www.theconspectus.com/):
 
-- A coral accent replaces terminal green. Green stays for success states.
+- Terminal green stays the single accent color, used sparingly.
 - Hero and section headlines are large and thin, using light weights of JetBrains Mono that span whole rows.
 - The background is a faint grid of `.` characters. The big animation moves into its own section, where scattered characters organize into waves.
 - The landing page has an announcement bar, a hero with two calls to action, a side-by-side against a plain chatbot, four numbered steps, a use-case list with a live task panel, plans, and a footer status line from the agent API's health check.
