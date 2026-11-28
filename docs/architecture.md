@@ -127,7 +127,7 @@ The ASCII style stays, with restraint borrowed from [Conspectus](https://www.the
 
 - Terminal green stays the single accent color, used sparingly.
 - Hero and section headlines are large and thin, using light weights of JetBrains Mono that span whole rows.
-- The background mixes busy and calm. Behind the reading column it is a faint grid of `.` characters. The screen edges keep the dense moving waves, the pointer stirs up characters wherever it goes, and the hero is the busiest area, calming as you scroll. A separate section shows scattered characters organizing into waves.
+- The background mixes busy and calm. Behind the reading column it is a faint grid of `.` characters. The screen edges keep the dense moving waves. The pointer stirs up characters wherever it goes. The hero is the busiest area and calms as you scroll. A separate section shows scattered characters organizing into waves.
 - The landing page has an announcement bar, a hero with two calls to action, a side-by-side against a plain chatbot, four numbered steps, a use-case list with a live task panel, plans, and a footer status line from the agent API's health check.
 
 ## Hosting cost
