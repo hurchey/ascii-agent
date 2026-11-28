@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
+import { LoadingPanel, Page } from "@/components/ascii/page";
 import { Panel } from "@/components/ascii/panel";
 import { PromptInput } from "@/components/ascii/prompt-input";
 import { SignOutButton } from "@/components/console/auth-buttons";
@@ -15,7 +16,7 @@ export const metadata: Metadata = {
 
 export default function ConsolePage() {
   return (
-    <main className="mx-auto flex max-w-[96ch] flex-col gap-row px-[2ch] py-row">
+    <Page>
       <header className="flex items-center justify-between">
         <h1 className="font-bold text-accent">ascii-agent / console</h1>
         <SignOutButton />
@@ -30,21 +31,13 @@ export default function ConsolePage() {
           />
         </form>
       </Panel>
-      <Suspense fallback={<Loading title="tasks" />}>
+      <Suspense fallback={<LoadingPanel title="tasks" />}>
         <TaskList />
       </Suspense>
-      <Suspense fallback={<Loading title="profile" />}>
+      <Suspense fallback={<LoadingPanel title="profile" />}>
         <Profile />
       </Suspense>
-    </main>
-  );
-}
-
-function Loading({ title }: { title: string }) {
-  return (
-    <Panel title={title}>
-      <p className="text-dim">loading...</p>
-    </Panel>
+    </Page>
   );
 }
 

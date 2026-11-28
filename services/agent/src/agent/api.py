@@ -8,8 +8,9 @@ from typing import Annotated, assert_never
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 from temporalio.client import Client
 
 from agent.config import get_settings
@@ -37,6 +38,7 @@ from agent.models import (
     TaskKind,
     TaskSource,
     TaskStatus,
+    WaitlistEntry,
 )
 from agent.schemas import PASS_SCORE, Decision, Learning, TeamModels, WorkflowInput
 from agent.temporal import build_worker, connect
@@ -129,6 +131,11 @@ class DecisionIn(BaseModel):
 class FeedbackIn(BaseModel):
     score: Annotated[int, Field(ge=1, le=5)]
     feedback: Annotated[str, Field(max_length=4_000)] = ""
+
+
+class WaitlistIn(BaseModel):
+    email: EmailStr
+    note: Annotated[str, Field(max_length=1_000)] = ""
 
 
 class ProfileEntryOut(BaseModel):
@@ -263,6 +270,18 @@ async def give_feedback(
         task_queue=settings.task_queue,
     )
     return {"status": "learning"}
+
+
+@app.post("/waitlist", dependencies=[Authorized], status_code=202)
+async def join_waitlist(body: WaitlistIn) -> dict[str, str]:
+    statement = (
+        insert(WaitlistEntry)
+        .values(email=body.email.lower(), note=body.note)
+        .on_conflict_do_nothing(index_elements=[WaitlistEntry.email])
+    )
+    async with get_sessionmaker().begin() as session:
+        await session.execute(statement)
+    return {"status": "joined"}
 
 
 @app.get("/profile", dependencies=[Authorized])

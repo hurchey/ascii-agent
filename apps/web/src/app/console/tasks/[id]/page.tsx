@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { Suspense } from "react";
 import { Button } from "@/components/ascii/button";
+import { LoadingPanel, Page } from "@/components/ascii/page";
 import { Panel } from "@/components/ascii/panel";
 import { PromptInput } from "@/components/ascii/prompt-input";
+import { TextLink } from "@/components/ascii/text-link";
 import { LiveEvents } from "@/components/console/live-events";
 import { Status } from "@/components/console/status";
 import { getTask } from "@/lib/agent-api";
@@ -16,20 +17,14 @@ export const metadata: Metadata = {
 
 export default function TaskPage({ params }: PageProps<"/console/tasks/[id]">) {
   return (
-    <main className="mx-auto flex max-w-[96ch] flex-col gap-row px-[2ch] py-row">
-      <Link href="/console" className="w-fit text-accent hover:bg-accent hover:text-bg">
+    <Page>
+      <TextLink href="/console" className="w-fit">
         &lt; back to console
-      </Link>
-      <Suspense
-        fallback={
-          <Panel title="task">
-            <p className="text-dim">loading...</p>
-          </Panel>
-        }
-      >
+      </TextLink>
+      <Suspense fallback={<LoadingPanel title="task" />}>
         <TaskView params={params} />
       </Suspense>
-    </main>
+    </Page>
   );
 }
 
@@ -52,11 +47,7 @@ async function TaskView({ params }: Pick<PageProps<"/console/tasks/[id]">, "para
             {task.repo && ` · ${task.repo}`}
           </span>
         </p>
-        {task.pr_url && (
-          <a href={task.pr_url} className="text-accent underline hover:bg-accent hover:text-bg">
-            {task.pr_url}
-          </a>
-        )}
+        {task.pr_url && <TextLink href={task.pr_url}>{task.pr_url}</TextLink>}
       </Panel>
 
       {pending.length > 0 && (

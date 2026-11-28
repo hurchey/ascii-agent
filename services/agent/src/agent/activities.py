@@ -226,21 +226,24 @@ async def open_pull_request(request: PullRequestInput) -> str:
         return response.json()["html_url"]
 
 
+def pull_request_api_url(pr_url: str) -> str:
+    owner, name, _, number = pr_url.removeprefix("https://github.com/").split("/")
+    return f"{GITHUB_API}/repos/{owner}/{name}/pulls/{number}"
+
+
 @activity.defn
 async def pull_request_diff(pr_url: str) -> str:
-    owner, name, _, number = pr_url.removeprefix("https://github.com/").split("/")
     headers = github_headers() | {"Accept": "application/vnd.github.diff"}
     async with httpx.AsyncClient(headers=headers) as client:
-        response = await client.get(f"{GITHUB_API}/repos/{owner}/{name}/pulls/{number}")
+        response = await client.get(pull_request_api_url(pr_url))
         response.raise_for_status()
         return response.text
 
 
 @activity.defn
 async def merge_pull_request(pr_url: str) -> None:
-    owner, name, _, number = pr_url.removeprefix("https://github.com/").split("/")
     async with httpx.AsyncClient(headers=github_headers()) as client:
-        response = await client.put(f"{GITHUB_API}/repos/{owner}/{name}/pulls/{number}/merge")
+        response = await client.put(f"{pull_request_api_url(pr_url)}/merge")
         response.raise_for_status()
 
 

@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { Button } from "@/components/ascii/button";
+import { Page } from "@/components/ascii/page";
 import { Panel } from "@/components/ascii/panel";
 import { PromptInput } from "@/components/ascii/prompt-input";
+import { TextLink } from "@/components/ascii/text-link";
 
 export const metadata: Metadata = {
   title: "design system | ascii-agent",
@@ -20,14 +21,12 @@ const COLORS = [
 
 export default function DesignPage() {
   return (
-    <main className="mx-auto flex max-w-[96ch] flex-col gap-row px-[2ch] py-row">
+    <Page>
       <Panel title="design system">
         <p>Every element sits on a character grid: 1 column is 1ch, 1 row is 1rlh.</p>
         <p className="text-dim">
           Move the mouse to see the cursor and the background react.{" "}
-          <Link href="/" className="text-accent underline hover:bg-accent hover:text-bg">
-            back home
-          </Link>
+          <TextLink href="/">back home</TextLink>
         </p>
       </Panel>
 
@@ -69,6 +68,6 @@ export default function DesignPage() {
           <p className="mt-row text-dim">The caret and prompt turn accent on focus.</p>
         </Panel>
       </div>
-    </main>
+    </Page>
   );
 }

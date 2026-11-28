@@ -148,6 +148,23 @@ class ModelCall(Base):
     created_at: Mapped[datetime] = mapped_column(server_default=func.now(), index=True)
 
 
+class WaitlistStatus(StrEnum):
+    PENDING = "pending"
+    APPROVED = "approved"
+
+
+class WaitlistEntry(Base):
+    __tablename__ = "waitlist_entries"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    email: Mapped[str] = mapped_column(unique=True)
+    note: Mapped[str]
+    status: Mapped[WaitlistStatus] = mapped_column(
+        _text_enum(WaitlistStatus), default=WaitlistStatus.PENDING
+    )
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
 class ProfileEntry(Base):
     __tablename__ = "profile_entries"
 
