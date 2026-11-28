@@ -2,6 +2,7 @@ from datetime import date, timedelta
 
 from agents import Agent
 from agents.sandbox import Manifest, SandboxAgent
+from agents.sandbox.capabilities import Shell
 from agents.sandbox.manifest import EnvEntry, Environment
 from temporalio.openai_agents import TemporalWorkerEnvValue
 from temporalio.openai_agents.workflow import activity_as_tool
@@ -22,6 +23,7 @@ CODER = """You work in a fresh Linux sandbox with git installed. GH_TOKEN holds 
 1. Run: git clone https://x-access-token:$GH_TOKEN@github.com/{repo}.git repo && cd repo
 2. Run: git checkout {branch} || git checkout -b {branch}
 3. Make the change described in the plan. Keep it small and match the repo's style.
+   Edit files with shell commands, for example a short python3 script or cat with a heredoc.
 4. Run the repo's tests, linter, or build if they exist, and fix what you broke.
 5. Commit as "ascii-agent <agent@ascii-agent.dev>" and run: git push -u origin {branch}
 Never print the token. Return the branch, a pull request title and body, and a summary."""
@@ -71,6 +73,9 @@ def coder(model: str, profile: list[str], repo: str, branch: str) -> SandboxAgen
         instructions=with_profile(CODER.format(repo=repo, branch=branch), profile),
         output_type=CodeResult,
         default_manifest=Manifest(environment=Environment(value={"GH_TOKEN": token})),
+        # The default Filesystem capability adds apply_patch, a freeform tool that only works
+        # over the Responses API. Models here are called through Chat Completions.
+        capabilities=[Shell()],
     )
 
 
