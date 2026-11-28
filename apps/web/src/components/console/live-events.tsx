@@ -2,9 +2,10 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { TaskEvent } from "@/lib/agent-types";
+import type { EventKind, EventOut } from "@/lib/api/generated";
+import { zEventOut } from "@/lib/api/generated/zod.gen";
 
-const KIND_CLASS: Record<TaskEvent["kind"], string> = {
+const KIND_CLASS: Record<EventKind, string> = {
   status: "text-dim",
   plan: "text-info",
   log: "text-dim",
@@ -16,7 +17,7 @@ const KIND_CLASS: Record<TaskEvent["kind"], string> = {
 
 type LiveEventsProps = {
   taskId: string;
-  initialEvents: TaskEvent[];
+  initialEvents: EventOut[];
   finished: boolean;
 };
 
@@ -29,7 +30,7 @@ export function LiveEvents({ taskId, initialEvents, finished }: LiveEventsProps)
     const after = initialEvents.at(-1)?.id ?? 0;
     const source = new EventSource(`/api/tasks/${taskId}/events?after=${after}`);
     source.onmessage = (message) => {
-      const event = TaskEvent.parse(JSON.parse(message.data));
+      const event = zEventOut.parse(JSON.parse(message.data));
       setEvents((current) => [...current, event]);
       if (event.kind !== "log") router.refresh();
     };

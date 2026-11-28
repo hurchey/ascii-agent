@@ -1,4 +1,4 @@
-import type { TaskStatus } from "@/lib/agent-types";
+import type { TaskStatus } from "@/lib/api/generated";
 
 const STATUS_CLASS: Record<TaskStatus, string> = {
   queued: "text-dim",

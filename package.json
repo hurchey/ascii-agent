@@ -4,7 +4,8 @@
   "scripts": {
     "dev": "pnpm --filter web dev",
     "build": "pnpm --filter web build",
-    "lint": "pnpm --filter web lint"
+    "lint": "pnpm --filter web lint",
+    "gen:api": "pnpm --filter web gen:api"
   },
   "packageManager": "pnpm@12.23.0"
 }
