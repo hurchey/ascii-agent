@@ -21,7 +21,7 @@ const COLORS = [
 
 export default function DesignPage() {
   return (
-    <Page>
+    <Page scene="DESIGN">
       <Panel title="design system">
         <p>Every element sits on a character grid: 1 column is 1ch, 1 row is 1rlh.</p>
         <p className="text-dim">

@@ -16,7 +16,7 @@ export const metadata: Metadata = {
 
 export default function ConsolePage() {
   return (
-    <Page>
+    <Page scene="CONSOLE">
       <header className="flex items-center justify-between">
         <h1 className="font-bold text-accent">ascii-agent / console</h1>
         <SignOutButton />

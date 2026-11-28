@@ -17,7 +17,7 @@ export const metadata: Metadata = {
 
 export default function TaskPage({ params }: PageProps<"/console/tasks/[id]">) {
   return (
-    <Page>
+    <Page scene="TASK">
       <TextLink href="/console" className="w-fit">
         &lt; back to console
       </TextLink>

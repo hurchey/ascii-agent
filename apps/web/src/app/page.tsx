@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { AgentWave } from "@/components/ascii/agent-wave";
+import { AsciiScene } from "@/components/ascii/ascii-scene";
 import { AsciiHeading } from "@/components/ascii/ascii-heading";
 import { ButtonLink } from "@/components/ascii/button";
 import { NoiseToSignal } from "@/components/ascii/noise-to-signal";
@@ -113,7 +113,7 @@ export default function Home() {
 
       <main className="mx-auto flex max-w-[96ch] flex-col gap-[4rlh] px-[2ch] pb-[2rlh]">
         <header className="flex min-h-[80dvh] flex-col justify-center bg-bg py-[2rlh]">
-          <AgentWave />
+          <AsciiScene title="ASCII AGENT" className="aspect-[4/3] md:aspect-[16/9]" />
           <AsciiHeading
             level={1}
             text="Agents that keep working while you're away."

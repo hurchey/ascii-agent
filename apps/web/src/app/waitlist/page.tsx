@@ -13,7 +13,7 @@ export const metadata: Metadata = {
 
 export default function WaitlistPage({ searchParams }: PageProps<"/waitlist">) {
   return (
-    <Page>
+    <Page scene="WAITLIST">
       <TextLink href="/" className="w-fit">
         &lt; back home
       </TextLink>
