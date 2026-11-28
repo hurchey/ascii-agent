@@ -1,7 +1,7 @@
-import uuid
 from datetime import UTC, datetime
 from decimal import Decimal
 from functools import cache
+from uuid import UUID
 
 import httpx
 from bs4 import BeautifulSoup
@@ -69,16 +69,16 @@ async def model_prices(model: str) -> tuple[Decimal, Decimal]:
 
 
 @activity.defn
-async def get_task(task_id: str) -> TaskSnapshot:
+async def get_task(task_id: UUID) -> TaskSnapshot:
     async with get_sessionmaker()() as session:
-        task = await session.get_one(Task, uuid.UUID(task_id))
+        task = await session.get_one(Task, task_id)
         return TaskSnapshot(prompt=task.prompt)
 
 
 @activity.defn
 async def update_task(update: TaskUpdate) -> None:
     async with get_sessionmaker().begin() as session:
-        task = await session.get_one(Task, uuid.UUID(update.task_id))
+        task = await session.get_one(Task, update.task_id)
         for field, value in update.model_dump(exclude={"task_id"}, exclude_none=True).items():
             setattr(task, field, value)
 
@@ -86,9 +86,7 @@ async def update_task(update: TaskUpdate) -> None:
 @activity.defn
 async def add_event(event: EventInput) -> None:
     async with get_sessionmaker().begin() as session:
-        session.add(
-            TaskEvent(task_id=uuid.UUID(event.task_id), kind=event.kind, message=event.message)
-        )
+        session.add(TaskEvent(task_id=event.task_id, kind=event.kind, message=event.message))
 
 
 @activity.defn
@@ -104,7 +102,7 @@ async def load_profile() -> list[str]:
 async def save_profile_entries(request: ProfileEntriesInput) -> None:
     async with get_sessionmaker().begin() as session:
         session.add_all(
-            ProfileEntry(content=entry, source=request.source, task_id=uuid.UUID(request.task_id))
+            ProfileEntry(content=entry, source=request.source, task_id=request.task_id)
             for entry in request.entries
         )
 
@@ -128,7 +126,7 @@ async def record_usage(usage: UsageInput) -> None:
     async with get_sessionmaker().begin() as session:
         session.add(
             ModelCall(
-                task_id=uuid.UUID(usage.task_id),
+                task_id=usage.task_id,
                 model=usage.model,
                 input_tokens=usage.input_tokens,
                 output_tokens=usage.output_tokens,
@@ -142,7 +140,7 @@ async def save_grade(grade: GradeInput) -> None:
     async with get_sessionmaker().begin() as session:
         session.add(
             Grade(
-                task_id=uuid.UUID(grade.task_id),
+                task_id=grade.task_id,
                 attempt=grade.attempt,
                 grader=grade.grader,
                 score=grade.review.score,
@@ -153,14 +151,12 @@ async def save_grade(grade: GradeInput) -> None:
 
 
 @activity.defn
-async def create_approval(request: ApprovalInput) -> str:
+async def create_approval(request: ApprovalInput) -> UUID:
     async with get_sessionmaker().begin() as session:
-        approval = Approval(
-            task_id=uuid.UUID(request.task_id), reason=request.reason, summary=request.summary
-        )
+        approval = Approval(task_id=request.task_id, reason=request.reason, summary=request.summary)
         session.add(approval)
         await session.flush()
-        return str(approval.id)
+        return approval.id
 
 
 @activity.defn
@@ -171,7 +167,7 @@ async def notify_approval(notice: ApprovalNotice) -> None:
 @activity.defn
 async def resolve_approval(decision: Decision) -> None:
     async with get_sessionmaker().begin() as session:
-        approval = await session.get_one(Approval, uuid.UUID(decision.approval_id))
+        approval = await session.get_one(Approval, decision.approval_id)
         approval.status = ApprovalStatus.APPROVED if decision.approved else ApprovalStatus.REJECTED
         approval.note = decision.note
         approval.decided_at = datetime.now(UTC)

@@ -1,5 +1,6 @@
 import asyncio
 from enum import IntEnum
+from uuid import UUID
 
 import httpx
 from nacl.exceptions import BadSignatureError
@@ -70,11 +71,11 @@ def bot_headers() -> dict[str, str]:
     return {"Authorization": f"Bot {get_settings().discord_bot_token.get_secret_value()}"}
 
 
-def task_url(task_id: str) -> str:
+def task_url(task_id: UUID) -> str:
     return f"{get_settings().console_url}/console/tasks/{task_id}"
 
 
-async def send_approval_dm(approval_id: str, task_id: str, summary: str) -> None:
+async def send_approval_dm(approval_id: UUID, task_id: UUID, summary: str) -> None:
     settings = get_settings()
     async with httpx.AsyncClient(base_url=DISCORD_API, headers=bot_headers()) as client:
         channel = await client.post(

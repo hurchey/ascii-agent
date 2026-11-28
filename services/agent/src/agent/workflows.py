@@ -1,6 +1,7 @@
 from collections.abc import Awaitable, Callable
 from datetime import timedelta
 from typing import Any, assert_never, overload
+from uuid import UUID
 
 from temporalio import workflow
 from temporalio.exceptions import ApplicationError
@@ -56,7 +57,7 @@ async def run_activity(fn: Callable[..., Awaitable[Any]], arg: Any = _NO_ARG) ->
     return await workflow.execute_activity(fn, args=args, start_to_close_timeout=ACTIVITY_TIMEOUT)
 
 
-async def record_usage(task_id: str, agent: Agent, result: RunResult) -> None:
+async def record_usage(task_id: UUID, agent: Agent, result: RunResult) -> None:
     usage = result.context_wrapper.usage
     await run_activity(
         activities.record_usage,
@@ -93,7 +94,7 @@ class LearnWorkflow:
 @workflow.defn
 class TaskWorkflow:
     def __init__(self) -> None:
-        self._decisions: dict[str, Decision] = {}
+        self._decisions: dict[UUID, Decision] = {}
         self._decisions_made: list[str] = []
         self._over_cap_approved = False
 
@@ -157,7 +158,8 @@ class TaskWorkflow:
 
     async def _finish(self, prompt: str, status: TaskStatus) -> None:
         # Only Eric's own decisions reveal his preferences, so learn nothing without them.
-        if self._decisions_made:
+        # Histories recorded before this rule always learned, so they replay the old path.
+        if self._decisions_made or not workflow.patched("learn-only-from-decisions"):
             decisions = "\n".join(f"- {note}" for note in self._decisions_made)
             entries = await learn(
                 Learning(
@@ -197,7 +199,7 @@ class TaskWorkflow:
             case TaskKind.CODE:
                 if plan.repo is None:
                     raise ApplicationError("Planner chose a code task without a repo")
-                branch = f"agent/{self._input.task_id[:8]}"
+                branch = f"agent/{str(self._input.task_id)[:8]}"
                 sandbox = SandboxRunConfig(
                     client=temporal_sandbox_client(
                         "vercel", {"start_to_close_timeout": timedelta(minutes=10)}

@@ -1,4 +1,5 @@
 from typing import Annotated
+from uuid import UUID
 
 from pydantic import BaseModel, Field
 
@@ -50,20 +51,20 @@ class TeamModels(BaseModel):
 
 
 class Learning(BaseModel):
-    task_id: str
+    task_id: UUID
     source: ProfileSource
     material: str
     model: str
 
 
 class ProfileEntriesInput(BaseModel):
-    task_id: str
+    task_id: UUID
     source: ProfileSource
     entries: list[str]
 
 
 class WorkflowInput(BaseModel):
-    task_id: str
+    task_id: UUID
     models: TeamModels
     daily_spend_cap_usd: float
 
@@ -73,7 +74,7 @@ class TaskSnapshot(BaseModel):
 
 
 class TaskUpdate(BaseModel):
-    task_id: str
+    task_id: UUID
     status: TaskStatus | None = None
     kind: TaskKind | None = None
     repo: str | None = None
@@ -84,39 +85,39 @@ class TaskUpdate(BaseModel):
 
 
 class EventInput(BaseModel):
-    task_id: str
+    task_id: UUID
     kind: EventKind
     message: str
 
 
 class UsageInput(BaseModel):
-    task_id: str
+    task_id: UUID
     model: str
     input_tokens: int
     output_tokens: int
 
 
 class GradeInput(BaseModel):
-    task_id: str
+    task_id: UUID
     attempt: int
     grader: Grader
     review: Review
 
 
 class ApprovalInput(BaseModel):
-    task_id: str
+    task_id: UUID
     reason: ApprovalReason
     summary: str
 
 
 class ApprovalNotice(BaseModel):
-    approval_id: str
-    task_id: str
+    approval_id: UUID
+    task_id: UUID
     summary: str
 
 
 class Decision(BaseModel):
-    approval_id: str
+    approval_id: UUID
     approved: bool
     note: str | None = None
 

@@ -170,7 +170,7 @@ async def start_task(client: Client, prompt: str, source: TaskSource) -> Task:
     await client.start_workflow(
         TaskWorkflow.run,
         WorkflowInput(
-            task_id=str(task.id),
+            task_id=task.id,
             models=TeamModels(
                 planner=settings.planner_model,
                 worker=settings.worker_model,
@@ -195,7 +195,7 @@ async def decide(client: Client, approval_id: uuid.UUID, decision: DecisionIn) -
     handle = client.get_workflow_handle(workflow_id(approval.task_id))
     await handle.signal(
         TaskWorkflow.decide,
-        Decision(approval_id=str(approval_id), approved=decision.approved, note=decision.note),
+        Decision(approval_id=approval_id, approved=decision.approved, note=decision.note),
     )
 
 
@@ -255,7 +255,7 @@ async def give_feedback(
     await client.start_workflow(
         LearnWorkflow.run,
         Learning(
-            task_id=str(task_id),
+            task_id=task.id,
             source=ProfileSource.CONSOLE,
             material=(
                 f"Eric rated this result {body.score}/5 and said: {body.feedback or '(nothing)'}"
@@ -326,7 +326,7 @@ async def discord_command(client: Client, data: InteractionData) -> dict[str, ob
         case "task":
             prompt = next(o.value for o in data.options if o.name == "prompt")
             task = await start_task(client, prompt, TaskSource.DISCORD)
-            content = f"queued: {prompt}\n{task_url(str(task.id))}"
+            content = f"queued: {prompt}\n{task_url(task.id)}"
         case "status":
             lines = [f"`{task.status}` {task.prompt[:80]}" for task in await recent_tasks(5)]
             content = "\n".join(lines) or "no tasks yet"
