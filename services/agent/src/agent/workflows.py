@@ -86,7 +86,7 @@ class LearnWorkflow:
 class TaskWorkflow:
     def __init__(self) -> None:
         self._decisions: dict[str, Decision] = {}
-        self._notes: list[str] = []
+        self._decisions_made: list[str] = []
         self._over_cap_approved = False
 
     @workflow.signal
@@ -154,17 +154,19 @@ class TaskWorkflow:
         await self._finish(task, TaskStatus.DONE)
 
     async def _finish(self, task: TaskSnapshot, status: TaskStatus) -> None:
-        notes = "\n".join(f"- {note}" for note in self._notes)
-        entries = await learn(
-            Learning(
-                task_id=self._input.task_id,
-                source=ProfileSource.REVIEW,
-                material=f"Eric's request:\n{task.prompt}\n\nWhat happened:\n{notes}",
-                model=self._input.models.learner,
+        # Only Eric's own decisions reveal his preferences, so learn nothing without them.
+        if self._decisions_made:
+            decisions = "\n".join(f"- {note}" for note in self._decisions_made)
+            entries = await learn(
+                Learning(
+                    task_id=self._input.task_id,
+                    source=ProfileSource.APPROVAL,
+                    material=f"Eric's request:\n{task.prompt}\n\nEric's decisions:\n{decisions}",
+                    model=self._input.models.learner,
+                )
             )
-        )
-        if entries:
-            await self._event(EventKind.LOG, "learned:\n" + "\n".join(entries))
+            if entries:
+                await self._event(EventKind.LOG, "learned:\n" + "\n".join(entries))
         await self._update(status=status)
 
     async def _work(
@@ -246,7 +248,6 @@ class TaskWorkflow:
         )
         verdict = "passed" if review.passed else "failed"
         await self._event(EventKind.REVIEW, f"{verdict} {review.score}/5: {review.feedback}")
-        self._notes.append(f"reviewer {verdict} attempt {attempt}: {review.feedback}")
         return review
 
     async def _run_agent[T](
@@ -298,7 +299,7 @@ class TaskWorkflow:
         verdict = "approved" if decision.approved else "rejected"
         note = f": {decision.note}" if decision.note else ""
         await self._event(EventKind.APPROVAL, f"{verdict}{note}")
-        self._notes.append(f"Eric {verdict} '{summary}'{note}")
+        self._decisions_made.append(f"Eric {verdict} '{summary}'{note}")
         return decision.approved
 
     async def _update(
