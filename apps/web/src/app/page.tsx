@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { Suspense } from "react";
+import { AgentWave } from "@/components/ascii/agent-wave";
 import { AsciiHeading } from "@/components/ascii/ascii-heading";
 import { ButtonLink } from "@/components/ascii/button";
-import { Hero } from "@/components/ascii/hero";
 import { NoiseToSignal } from "@/components/ascii/noise-to-signal";
 import { Panel } from "@/components/ascii/panel";
 import { TextLink } from "@/components/ascii/text-link";
@@ -113,7 +113,7 @@ export default function Home() {
 
       <main className="mx-auto flex max-w-[96ch] flex-col gap-[4rlh] px-[2ch] pb-[2rlh]">
         <header className="flex min-h-[80dvh] flex-col justify-center bg-bg py-[2rlh]">
-          <Hero />
+          <AgentWave />
           <AsciiHeading
             level={1}
             text="Agents that keep working while you're away."
