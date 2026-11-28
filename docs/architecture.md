@@ -126,7 +126,7 @@ ascii-agent becomes a product other people can use, built multi-user before goal
 The ASCII style stays, with restraint borrowed from [Conspectus](https://www.theconspectus.com/):
 
 - Terminal green stays the single accent color, used sparingly.
-- Hero and section headlines are ASCII art in the figlet Small font, rendered on the server. Screen readers get the plain text, and narrow screens get art wrapped at fewer columns.
+- Hero and section headlines are ASCII art in the figlet Small font, rendered on the server. Screen readers get the plain text. Narrow screens get art wrapped at fewer columns.
 - The background mixes busy and calm. Behind the reading column it is a faint grid of `.` characters. The screen edges keep the dense moving waves. The pointer stirs up characters wherever it goes. The hero is the busiest area and calms as you scroll. A separate section shows scattered characters organizing into waves.
 - The landing page has an announcement bar, a hero with two calls to action, a side-by-side against a plain chatbot, four numbered steps, a use-case list with a live task panel, plans, and a footer status line from the agent API's health check.
 
