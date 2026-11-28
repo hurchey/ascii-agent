@@ -50,11 +50,11 @@ See [docs/architecture.md](docs/architecture.md) for how the parts fit together.
   - [x] ASCII design system: grid, panels, cursor, canvas background
   - [x] Public landing page
   - [ ] Console behind GitHub login
-  - [ ] Main agent with one coder or researcher worker and a reviewer model
+  - [x] Main agent with one coder or researcher worker and a reviewer model
   - [ ] Discord approvals and commands
   - [ ] Task history with grades, and the personal profile
 - [ ] Phase 2: multi-user product
-  - [ ] Landing page redesign and waitlist
+  - [x] Landing page redesign and waitlist
   - [ ] GitHub sign-in for everyone, invite-only access
   - [ ] Per-user data, encrypted AI Gateway keys, and spend caps
   - [ ] GitHub App for repo access and Discord account linking
