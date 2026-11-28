@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
+import { AsciiHeading } from "@/components/ascii/ascii-heading";
 import { ButtonLink } from "@/components/ascii/button";
 import { Hero } from "@/components/ascii/hero";
 import { NoiseToSignal } from "@/components/ascii/noise-to-signal";
@@ -112,9 +113,12 @@ export default function Home() {
 
       <main className="mx-auto flex max-w-[96ch] flex-col gap-[4rlh] px-[2ch] pb-[2rlh]">
         <header className="flex min-h-[80dvh] flex-col justify-center bg-bg py-[2rlh]">
-          <h1 className="sr-only">ascii-agent</h1>
           <Hero />
-          <p className="headline-xl mt-[2rlh]">Agents that keep working while you&apos;re away.</p>
+          <AsciiHeading
+            level={1}
+            text="Agents that keep working while you're away."
+            className="mt-[2rlh]"
+          />
           <p className="mt-row max-w-[64ch] text-dim">
             ascii-agent plans, codes, and researches until the job is done, and asks you on
             Discord when a decision needs a human.
@@ -128,7 +132,7 @@ export default function Home() {
         </header>
 
         <section className="flex flex-col gap-row">
-          <h2 className="headline-lg">Same request, different answer</h2>
+          <AsciiHeading level={2} text="Same request, different answer" />
           <p className="text-dim">
             <span className="text-accent">&gt;</span> {REQUEST}
           </p>
@@ -149,7 +153,7 @@ export default function Home() {
         </section>
 
         <section id="how" className="flex scroll-mt-[4rlh] flex-col gap-row">
-          <h2 className="headline-lg">From noise to a pull request</h2>
+          <AsciiHeading level={2} text="From noise to a pull request" />
           <NoiseToSignal />
           <ol className="grid gap-row md:grid-cols-4 md:gap-x-[2ch]">
             {STEPS.map(({ name, detail }, index) => (
@@ -165,12 +169,12 @@ export default function Home() {
         </section>
 
         <section id="use-cases" className="flex scroll-mt-[4rlh] flex-col gap-row">
-          <h2 className="headline-lg">What it&apos;s for</h2>
+          <AsciiHeading level={2} text="What it's for" />
           <UseCases />
         </section>
 
         <section id="plans" className="flex scroll-mt-[4rlh] flex-col gap-row">
-          <h2 className="headline-lg">Plans</h2>
+          <AsciiHeading level={2} text="Plans" />
           <div className="grid gap-row md:grid-cols-2">
             {PLANS.map(({ name, price, features, cta }) => (
               <Panel key={name} title={name}>
