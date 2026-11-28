@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { AsciiHeading } from "./ascii-heading";
 import { AsciiScene } from "./ascii-scene";
 import { Panel } from "./panel";
+import { Reveal } from "./reveal";
 
 export function Page({ scene, children }: { scene: string; children: ReactNode }) {
   return (
@@ -23,7 +24,9 @@ export function Section({ title, level = 2, className, children }: SectionProps)
   return (
     <section className="flex flex-col gap-row">
       <AsciiHeading level={level} text={title} />
-      <Panel className={className}>{children}</Panel>
+      <Reveal>
+        <Panel className={className}>{children}</Panel>
+      </Reveal>
     </section>
   );
 }

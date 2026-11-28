@@ -5,6 +5,7 @@ import { AsciiHeading } from "@/components/ascii/ascii-heading";
 import { ButtonLink } from "@/components/ascii/button";
 import { NoiseToSignal } from "@/components/ascii/noise-to-signal";
 import { Panel } from "@/components/ascii/panel";
+import { Reveal } from "@/components/ascii/reveal";
 import { TextLink } from "@/components/ascii/text-link";
 import { SystemStatus } from "@/components/landing/system-status";
 import { UseCases } from "@/components/landing/use-cases";
@@ -95,7 +96,7 @@ function LandingSection({
   return (
     <section id={id} className="flex scroll-mt-[4rlh] flex-col gap-row">
       <AsciiHeading level={2} text={title} />
-      {children}
+      <Reveal className="flex flex-col gap-row">{children}</Reveal>
     </section>
   );
 }
