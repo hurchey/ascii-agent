@@ -1,7 +1,7 @@
 "use client";
 
 import { dither, emptyLayers, type Ink, rampChar } from "./glyphs";
-import { type Renderer, useAsciiCanvas } from "./use-ascii-canvas";
+import { pointerDistance, type Renderer, useAsciiCanvas } from "./use-ascii-canvas";
 
 const TONES = [0.07, 0.12, 0.18, 0.26];
 const INKS: Ink[] = TONES.map((alpha) => ({ color: "--fg", alpha }));
@@ -31,9 +31,7 @@ function backgroundRenderer(): Renderer {
         for (let col = 0; col < cols; col++) {
           const fromCenter = Math.abs(col - cols / 2) - READING_HALF_COLS;
           const edge = Math.min(1, Math.max(0, fromCenter / EDGE_FADE_COLS));
-          // Cells are about twice as tall as they are wide, so halve the column distance.
-          const distance = Math.hypot((col - pointer.col) * 0.5, row - pointer.row);
-          const glow = Math.max(0, 1 - distance / GLOW_RADIUS);
+          const glow = Math.max(0, 1 - pointerDistance(col, row, pointer) / GLOW_RADIUS);
           const value = Math.min(1, wave(col, row, t) * Math.max(edge, hero, glow) + glow * 0.4);
           const tone = Math.floor((value + dither(col, row) * 0.2) * TONES.length);
           if (tone > 0) {

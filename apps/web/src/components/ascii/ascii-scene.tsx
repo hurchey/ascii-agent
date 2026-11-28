@@ -15,7 +15,7 @@ import {
   pick,
   rampChar,
 } from "./glyphs";
-import { type Grid, type Renderer, useAsciiCanvas } from "./use-ascii-canvas";
+import { pointerDistance, type Renderer, useAsciiCanvas } from "./use-ascii-canvas";
 
 figlet.parseFont("ANSI Shadow", ansiShadow);
 
@@ -105,7 +105,7 @@ function sceneRenderer(title: string, titleHeight: number): Renderer {
   return {
     inks: INKS,
     fontSize: (width) => Math.max(MIN_FONT, width / (MAX_COLS * GLYPH_WIDTH)),
-    layout: ({ cols, rows }: Grid) => {
+    layout: ({ cols, rows }) => {
       const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       const scale = Math.min((cols * 0.82) / titleCols, (rows * titleHeight) / lines.length);
       const left = Math.floor((cols - titleCols * scale) / 2);
@@ -128,9 +128,7 @@ function sceneRenderer(title: string, titleHeight: number): Renderer {
       for (let row = 0; row < rows; row++) {
         for (let col = 0; col < cols; col++) {
           const shade = dither(col, row);
-          // Cells are about twice as tall as they are wide, so halve the column distance.
-          const distance = Math.hypot((col - pointer.col) * 0.5, row - pointer.row);
-          const ripple = Math.max(0, 1 - distance / RIPPLE_RADIUS);
+          const ripple = Math.max(0, 1 - pointerDistance(col, row, pointer) / RIPPLE_RADIUS);
           const titleCell = titleCells.get(row * cols + col);
 
           if (titleCell) {

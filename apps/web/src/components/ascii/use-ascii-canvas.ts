@@ -6,6 +6,11 @@ import { GLYPH_WIDTH, type Ink, LINE_HEIGHT } from "./glyphs";
 export type Grid = { cols: number; rows: number; fontSize: number; width: number; height: number };
 export type Pointer = { col: number; row: number };
 
+// Cells are about twice as tall as they are wide, so halve the column distance.
+export function pointerDistance(col: number, row: number, pointer: Pointer) {
+  return Math.hypot((col - pointer.col) * 0.5, row - pointer.row);
+}
+
 export type Renderer = {
   inks: Ink[];
   fontSize: (width: number) => number;
