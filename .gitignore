@@ -39,3 +39,6 @@ __pycache__/
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# temporal dev server
+.temporal-dev.db*

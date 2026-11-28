@@ -183,7 +183,9 @@ class TaskWorkflow:
         match plan.kind:
             case TaskKind.RESEARCH:
                 report = await self._run_agent(
-                    team.researcher(models.worker, self._profile), prompt, str
+                    team.researcher(models.worker, self._profile, workflow.now().date()),
+                    prompt,
+                    str,
                 )
                 await self._update(result=report)
                 await self._event(EventKind.RESULT, "report written")

@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import date, timedelta
 
 from agents import Agent
 from agents.sandbox import Manifest, SandboxAgent
@@ -6,15 +6,16 @@ from agents.sandbox.manifest import EnvEntry, Environment
 from temporalio.openai_agents import TemporalWorkerEnvValue
 from temporalio.openai_agents.workflow import activity_as_tool
 
-from agent.activities import web_search
+from agent.activities import fetch_page, web_search
 from agent.schemas import CodeResult, Plan, ProfileUpdate, Review
 
 PLANNER = """You are the main agent. Read Eric's request and write a short plan.
 Choose kind "code" when the work changes files in a GitHub repo, and give the repo as owner/name.
 Choose kind "research" when the answer is a written report. Set repo to null for research."""
 
-RESEARCHER = """You research a question and write a markdown report.
-Use web_search for anything you are not certain of, and cite sources inline as links.
+RESEARCHER = """You research a question and write a markdown report. Today is {today}.
+Use web_search to find sources, then use fetch_page to open the primary source and confirm each
+key fact there. Cite sources inline as links and say when you checked them.
 Lead with the answer, then the supporting detail."""
 
 CODER = """You work in a fresh Linux sandbox with git installed. GH_TOKEN holds a GitHub token.
@@ -49,12 +50,15 @@ def planner(model: str, profile: list[str]) -> Agent:
     )
 
 
-def researcher(model: str, profile: list[str]) -> Agent:
+def researcher(model: str, profile: list[str], today: date) -> Agent:
     return Agent(
         name="researcher",
         model=model,
-        instructions=with_profile(RESEARCHER, profile),
-        tools=[activity_as_tool(web_search, start_to_close_timeout=timedelta(minutes=2))],
+        instructions=with_profile(RESEARCHER.format(today=today.isoformat()), profile),
+        tools=[
+            activity_as_tool(web_search, start_to_close_timeout=timedelta(minutes=2)),
+            activity_as_tool(fetch_page, start_to_close_timeout=timedelta(minutes=1)),
+        ],
     )
 
 

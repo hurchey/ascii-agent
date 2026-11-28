@@ -4,6 +4,7 @@ from decimal import Decimal
 from functools import cache
 
 import httpx
+from bs4 import BeautifulSoup
 from openai import AsyncOpenAI
 from sqlalchemy import func, select
 from temporalio import activity
@@ -35,6 +36,7 @@ from agent.schemas import (
 
 GATEWAY_URL = "https://ai-gateway.vercel.sh/v1"
 GITHUB_API = "https://api.github.com"
+PAGE_TEXT_LIMIT = 20_000
 
 
 @cache
@@ -186,6 +188,27 @@ async def web_search(query: str) -> str:
 
 
 @activity.defn
+async def fetch_page(url: str) -> str:
+    """Open a web page and return its readable text, for confirming facts at the source."""
+    if not url.startswith(("https://", "http://")):
+        return f"Refused: {url} is not an http or https URL."
+    try:
+        async with httpx.AsyncClient(
+            follow_redirects=True, timeout=20, headers={"User-Agent": "ascii-agent/0.1"}
+        ) as client:
+            response = await client.get(url)
+    except httpx.HTTPError as error:
+        return f"Could not fetch {url}: {error!r}"
+    if response.status_code >= 400:
+        return f"{url} returned HTTP {response.status_code}."
+    soup = BeautifulSoup(response.text, "html.parser")
+    for tag in soup(["script", "style", "noscript", "svg"]):
+        tag.decompose()
+    text = " ".join(soup.get_text(" ").split())
+    return text[:PAGE_TEXT_LIMIT]
+
+
+@activity.defn
 async def open_pull_request(request: PullRequestInput) -> str:
     async with httpx.AsyncClient(headers=github_headers()) as client:
         repo = await client.get(f"{GITHUB_API}/repos/{request.repo}")
@@ -234,6 +257,7 @@ ACTIVITIES = [
     notify_approval,
     resolve_approval,
     web_search,
+    fetch_page,
     open_pull_request,
     pull_request_diff,
     merge_pull_request,

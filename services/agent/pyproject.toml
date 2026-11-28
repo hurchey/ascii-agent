@@ -9,6 +9,7 @@ requires-python = ">=3.13"
 dependencies = [
     "alembic>=1.20.1",
     "asyncpg>=0.32.0",
+    "beautifulsoup4>=4.15.0",
     "fastapi>=0.165.0",
     "httpx>=0.29.0",
     "openai-agents[vercel]>=0.24.0",
