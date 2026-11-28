@@ -33,6 +33,7 @@ async function TaskView({ params }: Pick<PageProps<"/console/tasks/[id]">, "para
   const task = await getTask(id);
   const pending = task.approvals.filter((approval) => approval.status === "pending");
   const finished = task.status === "done" || task.status === "failed";
+  const rated = task.grades.some((grade) => grade.grader === "human");
 
   return (
     <>
@@ -100,7 +101,7 @@ async function TaskView({ params }: Pick<PageProps<"/console/tasks/[id]">, "para
         </Section>
       )}
 
-      {finished && (
+      {finished && !rated && (
         <Section title="Rate this result">
           <form action={feedbackAction} className="flex flex-col">
             {/* A disabled default button stops Enter in the text box from submitting a score. */}

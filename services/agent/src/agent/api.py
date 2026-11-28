@@ -1,16 +1,17 @@
 import asyncio
 import hmac
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Annotated, assert_never
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 from temporalio.client import Client
 
@@ -47,6 +48,7 @@ from agent.workflows import LearnWorkflow, TaskWorkflow
 
 FINISHED = {TaskStatus.DONE, TaskStatus.FAILED}
 POLL_SECONDS = 1.0
+DUPLICATE_WINDOW = timedelta(seconds=10)
 
 
 @asynccontextmanager
@@ -61,7 +63,18 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await worker_task
 
 
-app = FastAPI(title="ascii-agent", lifespan=lifespan)
+app = FastAPI(
+    title="ascii-agent", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None
+)
+
+
+@app.middleware("http")
+async def no_store(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 def require_secret(request: Request) -> None:
@@ -165,6 +178,20 @@ async def recent_tasks(limit: int) -> list[Task]:
 async def start_task(client: Client, prompt: str, source: TaskSource) -> Task:
     settings = get_settings()
     async with get_sessionmaker().begin() as session:
+        # Serialize identical submissions so a double click starts one task, not two.
+        await session.execute(select(func.pg_advisory_xact_lock(func.hashtext(prompt))))
+        duplicate = await session.scalar(
+            select(Task)
+            .where(
+                Task.prompt == prompt,
+                Task.source == source,
+                Task.created_at > func.now() - DUPLICATE_WINDOW,
+            )
+            .order_by(Task.created_at.desc())
+            .limit(1)
+        )
+        if duplicate is not None:
+            return duplicate
         task = Task(prompt=prompt, source=source)
         session.add(task)
     await client.start_workflow(
@@ -235,22 +262,25 @@ async def get_task(task_id: uuid.UUID) -> TaskDetail:
 async def give_feedback(
     task_id: uuid.UUID, body: FeedbackIn, client: TemporalClient
 ) -> dict[str, str]:
-    async with get_sessionmaker().begin() as session:
-        task = await session.get(Task, task_id)
-        if task is None:
-            raise HTTPException(status_code=404, detail="Task not found")
-        if task.status not in FINISHED:
-            raise HTTPException(status_code=409, detail="Task is still running")
-        session.add(
-            Grade(
-                task_id=task_id,
-                attempt=task.attempts,
-                grader=Grader.HUMAN,
-                score=body.score,
-                passed=body.score >= PASS_SCORE,
-                feedback=body.feedback,
+    try:
+        async with get_sessionmaker().begin() as session:
+            task = await session.get(Task, task_id)
+            if task is None:
+                raise HTTPException(status_code=404, detail="Task not found")
+            if task.status not in FINISHED:
+                raise HTTPException(status_code=409, detail="Task is still running")
+            session.add(
+                Grade(
+                    task_id=task_id,
+                    attempt=task.attempts,
+                    grader=Grader.HUMAN,
+                    score=body.score,
+                    passed=body.score >= PASS_SCORE,
+                    feedback=body.feedback,
+                )
             )
-        )
+    except IntegrityError as error:
+        raise HTTPException(status_code=409, detail="Task is already rated") from error
     settings = get_settings()
     await client.start_workflow(
         LearnWorkflow.run,

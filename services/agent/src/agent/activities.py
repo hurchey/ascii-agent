@@ -1,3 +1,5 @@
+import asyncio
+import ipaddress
 from datetime import UTC, datetime
 from decimal import Decimal
 from functools import cache
@@ -37,6 +39,8 @@ from agent.schemas import (
 GATEWAY_URL = "https://ai-gateway.vercel.sh/v1"
 GITHUB_API = "https://api.github.com"
 PAGE_TEXT_LIMIT = 20_000
+MAX_PAGE_BYTES = 2_000_000
+MAX_REDIRECTS = 5
 
 
 @cache
@@ -183,25 +187,45 @@ async def web_search(query: str) -> str:
     return response.choices[0].message.content or ""
 
 
+async def is_public_url(url: str) -> bool:
+    parsed = httpx.URL(url)
+    if parsed.scheme not in ("http", "https") or not parsed.host:
+        return False
+    try:
+        addresses = await asyncio.get_running_loop().getaddrinfo(parsed.host, parsed.port)
+    except OSError:
+        return False
+    return all(ipaddress.ip_address(address[4][0]).is_global for address in addresses)
+
+
 @activity.defn
 async def fetch_page(url: str) -> str:
     """Open a web page and return its readable text, for confirming facts at the source."""
-    if not url.startswith(("https://", "http://")):
-        return f"Refused: {url} is not an http or https URL."
-    try:
-        async with httpx.AsyncClient(
-            follow_redirects=True, timeout=20, headers={"User-Agent": "ascii-agent/0.1"}
-        ) as client:
-            response = await client.get(url)
-    except httpx.HTTPError as error:
-        return f"Could not fetch {url}: {error!r}"
-    if response.status_code >= 400:
-        return f"{url} returned HTTP {response.status_code}."
-    soup = BeautifulSoup(response.text, "html.parser")
-    for tag in soup(["script", "style", "noscript", "svg"]):
-        tag.decompose()
-    text = " ".join(soup.get_text(" ").split())
-    return text[:PAGE_TEXT_LIMIT]
+    async with httpx.AsyncClient(timeout=20, headers={"User-Agent": "ascii-agent/0.1"}) as client:
+        # Redirects are followed by hand so every hop is checked against private networks.
+        for _ in range(MAX_REDIRECTS + 1):
+            if not await is_public_url(url):
+                return f"Refused: {url} is not a public http or https address."
+            try:
+                async with client.stream("GET", url) as response:
+                    if response.is_redirect:
+                        url = str(response.url.join(response.headers["location"]))
+                        continue
+                    if response.status_code >= 400:
+                        return f"{url} returned HTTP {response.status_code}."
+                    body = bytearray()
+                    async for chunk in response.aiter_bytes():
+                        body += chunk
+                        if len(body) > MAX_PAGE_BYTES:
+                            break
+                    encoding = response.encoding or "utf-8"
+            except httpx.HTTPError as error:
+                return f"Could not fetch {url}: {error!r}"
+            soup = BeautifulSoup(body.decode(encoding, errors="replace"), "html.parser")
+            for tag in soup(["script", "style", "noscript", "svg"]):
+                tag.decompose()
+            return " ".join(soup.get_text(" ").split())[:PAGE_TEXT_LIMIT]
+    return f"Refused: {url} redirected more than {MAX_REDIRECTS} times."
 
 
 @activity.defn

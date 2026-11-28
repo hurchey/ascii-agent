@@ -1,4 +1,5 @@
 import asyncio
+import time
 from enum import IntEnum
 from uuid import UUID
 
@@ -10,6 +11,7 @@ from pydantic import BaseModel
 from agent.config import get_settings
 
 DISCORD_API = "https://discord.com/api/v10"
+MAX_REQUEST_AGE_SECONDS = 300
 APPROVE = "approve"
 REJECT = "reject"
 
@@ -59,6 +61,9 @@ class Interaction(BaseModel):
 
 
 def verify_signature(body: bytes, signature: str, timestamp: str) -> bool:
+    # A signed request stays valid forever, so old timestamps are rejected to stop replays.
+    if not timestamp.isdigit() or abs(time.time() - int(timestamp)) > MAX_REQUEST_AGE_SECONDS:
+        return False
     key = VerifyKey(bytes.fromhex(get_settings().discord_public_key))
     try:
         key.verify(timestamp.encode() + body, bytes.fromhex(signature))

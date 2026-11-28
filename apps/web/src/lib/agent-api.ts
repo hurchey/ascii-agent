@@ -1,3 +1,4 @@
+import "server-only";
 import { z } from "zod";
 import type { ProfileEntryOut, TaskDetail, TaskSummary } from "@/lib/api/generated";
 import { zProfileEntryOut, zTaskDetail, zTaskSummary } from "@/lib/api/generated/zod.gen";

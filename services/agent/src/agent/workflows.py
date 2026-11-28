@@ -43,6 +43,17 @@ MAX_ATTEMPTS = 3
 ACTIVITY_TIMEOUT = timedelta(minutes=2)
 SANDBOX_TIMEOUT = timedelta(minutes=30)
 REVIEW_DIFF_LIMIT = 60_000
+# The sandbox holds a GitHub token, so it may only reach GitHub and package registries.
+SANDBOX_ALLOWED_HOSTS = [
+    "github.com",
+    "api.github.com",
+    "codeload.github.com",
+    "objects.githubusercontent.com",
+    "raw.githubusercontent.com",
+    "pypi.org",
+    "files.pythonhosted.org",
+    "registry.npmjs.org",
+]
 
 
 _NO_ARG = object()
@@ -204,8 +215,11 @@ class TaskWorkflow:
                     client=temporal_sandbox_client(
                         "vercel", {"start_to_close_timeout": timedelta(minutes=10)}
                     ),
-                    options=VercelSandboxClientOptions(
-                        timeout_ms=int(SANDBOX_TIMEOUT.total_seconds() * 1000)
+                    options=VercelSandboxClientOptions.model_validate(
+                        {
+                            "timeout_ms": int(SANDBOX_TIMEOUT.total_seconds() * 1000),
+                            "network_policy": {"allow": SANDBOX_ALLOWED_HOSTS},
+                        }
                     ),
                 )
                 result = await self._run_agent(

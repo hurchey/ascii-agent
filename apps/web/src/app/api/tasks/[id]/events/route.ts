@@ -16,6 +16,6 @@ export async function GET(request: NextRequest, context: RouteContext<"/api/task
 
   const upstream = await streamEvents(id.data, after.data);
   return new Response(upstream.body, {
-    headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" },
+    headers: { "Content-Type": "text/event-stream", "Cache-Control": "private, no-store" },
   });
 }
