@@ -83,9 +83,9 @@ async function TaskView({ params }: Pick<PageProps<"/console/tasks/[id]">, "para
         <Section title="Reviews">
           <ul>
             {task.grades.map((grade) => (
-              <li key={grade.attempt}>
+              <li key={grade.id}>
                 <span className={grade.passed ? "text-success" : "text-error"}>
-                  #{grade.attempt} {grade.score}/5
+                  {grade.grader === "human" ? "you" : `#${grade.attempt}`} {grade.score}/5
                 </span>{" "}
                 {grade.feedback}
               </li>

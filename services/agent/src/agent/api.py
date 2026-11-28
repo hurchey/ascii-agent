@@ -107,6 +107,8 @@ class ApprovalOut(BaseModel):
 
 
 class GradeOut(BaseModel):
+    id: int
+    grader: Grader
     attempt: int
     score: int
     passed: bool

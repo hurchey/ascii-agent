@@ -39,6 +39,8 @@ const Approval = z.object({
 });
 
 const Grade = z.object({
+  id: z.number(),
+  grader: z.enum(["reviewer", "human"]),
   attempt: z.number(),
   score: z.number(),
   passed: z.boolean(),
