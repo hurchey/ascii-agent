@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { Button } from "@/components/ascii/button";
-import { LoadingPanel, Page } from "@/components/ascii/page";
-import { Panel } from "@/components/ascii/panel";
+import { Loading, Page, Section } from "@/components/ascii/page";
 import { PromptInput } from "@/components/ascii/prompt-input";
 import { TextLink } from "@/components/ascii/text-link";
 import { joinWaitlistAction } from "./actions";
@@ -17,7 +16,7 @@ export default function WaitlistPage({ searchParams }: PageProps<"/waitlist">) {
       <TextLink href="/" className="w-fit">
         &lt; back home
       </TextLink>
-      <Suspense fallback={<LoadingPanel title="join the waitlist" />}>
+      <Suspense fallback={<Loading />}>
         <WaitlistForm searchParams={searchParams} />
       </Suspense>
     </Page>
@@ -28,13 +27,13 @@ async function WaitlistForm({ searchParams }: Pick<PageProps<"/waitlist">, "sear
   const { joined } = await searchParams;
   if (joined) {
     return (
-      <Panel title="you're on the list">
+      <Section level={1} title="You're on the list">
         <p>Thanks. Invites go out by hand during the beta, to the email you entered.</p>
-      </Panel>
+      </Section>
     );
   }
   return (
-    <Panel title="join the waitlist">
+    <Section level={1} title="Join the waitlist">
       <p>ascii-agent is invite-only while it&apos;s in beta. Leave your email to get an invite.</p>
       <form action={joinWaitlistAction} className="mt-row flex flex-col">
         <PromptInput
@@ -55,6 +54,6 @@ async function WaitlistForm({ searchParams }: Pick<PageProps<"/waitlist">, "sear
           </Button>
         </div>
       </form>
-    </Panel>
+    </Section>
   );
 }

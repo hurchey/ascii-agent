@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { LoadingPanel, Page } from "@/components/ascii/page";
-import { Panel } from "@/components/ascii/panel";
+import { AsciiHeading } from "@/components/ascii/ascii-heading";
+import { Loading, Page, Section } from "@/components/ascii/page";
 import { PromptInput } from "@/components/ascii/prompt-input";
 import { SignOutButton } from "@/components/console/auth-buttons";
 import { Status } from "@/components/console/status";
@@ -17,11 +17,11 @@ export const metadata: Metadata = {
 export default function ConsolePage() {
   return (
     <Page scene="CONSOLE">
-      <header className="flex items-center justify-between">
-        <h1 className="font-bold text-accent">ascii-agent / console</h1>
+      <header className="flex items-end justify-between gap-col">
+        <AsciiHeading level={1} text="Console" className="flex-1" />
         <SignOutButton />
       </header>
-      <Panel title="new task">
+      <Section title="New task">
         <form action={createTaskAction}>
           <PromptInput
             name="prompt"
@@ -30,13 +30,17 @@ export default function ConsolePage() {
             required
           />
         </form>
-      </Panel>
-      <Suspense fallback={<LoadingPanel title="tasks" />}>
-        <TaskList />
-      </Suspense>
-      <Suspense fallback={<LoadingPanel title="profile" />}>
-        <Profile />
-      </Suspense>
+      </Section>
+      <Section title="Tasks">
+        <Suspense fallback={<Loading />}>
+          <TaskList />
+        </Suspense>
+      </Section>
+      <Section title="What I've learned">
+        <Suspense fallback={<Loading />}>
+          <Profile />
+        </Suspense>
+      </Section>
     </Page>
   );
 }
@@ -44,48 +48,40 @@ export default function ConsolePage() {
 async function Profile() {
   await requireOwner();
   const entries = await getProfile();
+  if (entries.length === 0) {
+    return <p className="text-dim">nothing yet. rate finished tasks to teach me.</p>;
+  }
   return (
-    <Panel title="what I've learned about you">
-      {entries.length === 0 ? (
-        <p className="text-dim">nothing yet. rate finished tasks to teach me.</p>
-      ) : (
-        <ul>
-          {entries.map((entry) => (
-            <li key={entry.id} className="flex gap-col">
-              <span className="w-[9ch] shrink-0 text-dim">{entry.source}</span>
-              <span>{entry.content}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </Panel>
+    <ul>
+      {entries.map((entry) => (
+        <li key={entry.id} className="flex gap-col">
+          <span className="w-[9ch] shrink-0 text-dim">{entry.source}</span>
+          <span>{entry.content}</span>
+        </li>
+      ))}
+    </ul>
   );
 }
 
 async function TaskList() {
   await requireOwner();
   const tasks = await listTasks();
+  if (tasks.length === 0) return <p className="text-dim">no tasks yet</p>;
   return (
-    <Panel title="tasks">
-      {tasks.length === 0 ? (
-        <p className="text-dim">no tasks yet</p>
-      ) : (
-        <ul>
-          {tasks.map((task) => (
-            <li key={task.id}>
-              <Link
-                href={`/console/tasks/${task.id}`}
-                className="flex gap-col hover:bg-fg hover:text-bg"
-              >
-                <span className="w-[20ch] shrink-0">
-                  <Status status={task.status} />
-                </span>
-                <span className="truncate">{task.prompt}</span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
-    </Panel>
+    <ul>
+      {tasks.map((task) => (
+        <li key={task.id}>
+          <Link
+            href={`/console/tasks/${task.id}`}
+            className="flex gap-col hover:bg-fg hover:text-bg"
+          >
+            <span className="w-[20ch] shrink-0">
+              <Status status={task.status} />
+            </span>
+            <span className="truncate">{task.prompt}</span>
+          </Link>
+        </li>
+      ))}
+    </ul>
   );
 }

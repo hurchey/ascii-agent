@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { Button } from "@/components/ascii/button";
-import { LoadingPanel, Page } from "@/components/ascii/page";
-import { Panel } from "@/components/ascii/panel";
+import { Loading, Page, Section } from "@/components/ascii/page";
 import { PromptInput } from "@/components/ascii/prompt-input";
 import { TextLink } from "@/components/ascii/text-link";
 import { LiveEvents } from "@/components/console/live-events";
@@ -21,7 +20,7 @@ export default function TaskPage({ params }: PageProps<"/console/tasks/[id]">) {
       <TextLink href="/console" className="w-fit">
         &lt; back to console
       </TextLink>
-      <Suspense fallback={<LoadingPanel title="task" />}>
+      <Suspense fallback={<Loading />}>
         <TaskView params={params} />
       </Suspense>
     </Page>
@@ -37,7 +36,7 @@ async function TaskView({ params }: Pick<PageProps<"/console/tasks/[id]">, "para
 
   return (
     <>
-      <Panel title="task">
+      <Section level={1} title="Task">
         <p className="whitespace-pre-wrap">{task.prompt}</p>
         <p className="mt-row">
           <Status status={task.status} />
@@ -48,10 +47,10 @@ async function TaskView({ params }: Pick<PageProps<"/console/tasks/[id]">, "para
           </span>
         </p>
         {task.pr_url && <TextLink href={task.pr_url}>{task.pr_url}</TextLink>}
-      </Panel>
+      </Section>
 
       {pending.length > 0 && (
-        <Panel title="needs you" className="text-warning">
+        <Section title="Needs you" className="text-warning">
           {pending.map((approval) => (
             <form key={approval.id} action={decideAction} className="flex flex-col">
               <input type="hidden" name="taskId" value={task.id} />
@@ -67,21 +66,21 @@ async function TaskView({ params }: Pick<PageProps<"/console/tasks/[id]">, "para
               </div>
             </form>
           ))}
-        </Panel>
+        </Section>
       )}
 
       {task.plan && (
-        <Panel title="plan">
+        <Section title="Plan">
           <p className="whitespace-pre-wrap">{task.plan}</p>
-        </Panel>
+        </Section>
       )}
 
-      <Panel title="activity">
+      <Section title="Activity">
         <LiveEvents taskId={task.id} initialEvents={task.events} finished={finished} />
-      </Panel>
+      </Section>
 
       {task.grades.length > 0 && (
-        <Panel title="reviews">
+        <Section title="Reviews">
           <ul>
             {task.grades.map((grade) => (
               <li key={grade.attempt}>
@@ -92,17 +91,17 @@ async function TaskView({ params }: Pick<PageProps<"/console/tasks/[id]">, "para
               </li>
             ))}
           </ul>
-        </Panel>
+        </Section>
       )}
 
       {task.result && (
-        <Panel title="result">
+        <Section title="Result">
           <p className="whitespace-pre-wrap">{task.result}</p>
-        </Panel>
+        </Section>
       )}
 
       {finished && (
-        <Panel title="rate this result">
+        <Section title="Rate this result">
           <form action={feedbackAction} className="flex flex-col">
             {/* A disabled default button stops Enter in the text box from submitting a score. */}
             <button type="submit" disabled hidden aria-hidden />
@@ -120,7 +119,7 @@ async function TaskView({ params }: Pick<PageProps<"/console/tasks/[id]">, "para
               ))}
             </div>
           </form>
-        </Panel>
+        </Section>
       )}
     </>
   );

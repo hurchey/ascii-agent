@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { AsciiHeading } from "./ascii-heading";
 import { AsciiScene } from "./ascii-scene";
 import { Panel } from "./panel";
 
@@ -11,10 +12,22 @@ export function Page({ scene, children }: { scene: string; children: ReactNode }
   );
 }
 
-export function LoadingPanel({ title }: { title: string }) {
+type SectionProps = {
+  title: string;
+  level?: 1 | 2;
+  className?: string;
+  children: ReactNode;
+};
+
+export function Section({ title, level = 2, className, children }: SectionProps) {
   return (
-    <Panel title={title}>
-      <p className="text-dim">loading...</p>
-    </Panel>
+    <section className="flex flex-col gap-row">
+      <AsciiHeading level={level} text={title} />
+      <Panel className={className}>{children}</Panel>
+    </section>
   );
+}
+
+export function Loading() {
+  return <p className="text-dim">loading...</p>;
 }

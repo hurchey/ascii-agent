@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
-import { Page } from "@/components/ascii/page";
-import { Panel } from "@/components/ascii/panel";
+import { Page, Section } from "@/components/ascii/page";
 import { SignInButton } from "@/components/console/auth-buttons";
 
 export const metadata: Metadata = {
@@ -10,12 +9,12 @@ export const metadata: Metadata = {
 export default function LoginPage() {
   return (
     <Page scene="LOGIN">
-      <Panel title="login">
+      <Section level={1} title="Sign in">
         <p>The console is private. Only the owner can sign in.</p>
         <div className="mt-row">
           <SignInButton />
         </div>
-      </Panel>
+      </Section>
     </Page>
   );
 }

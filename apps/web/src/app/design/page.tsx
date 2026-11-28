@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { Button } from "@/components/ascii/button";
-import { Page } from "@/components/ascii/page";
-import { Panel } from "@/components/ascii/panel";
+import { Page, Section } from "@/components/ascii/page";
 import { PromptInput } from "@/components/ascii/prompt-input";
 import { TextLink } from "@/components/ascii/text-link";
 
@@ -22,16 +21,16 @@ const COLORS = [
 export default function DesignPage() {
   return (
     <Page scene="DESIGN">
-      <Panel title="design system">
+      <Section level={1} title="Design system">
         <p>Every element sits on a character grid: 1 column is 1ch, 1 row is 1rlh.</p>
         <p className="text-dim">
           Move the mouse to see the cursor and the background react.{" "}
           <TextLink href="/">back home</TextLink>
         </p>
-      </Panel>
+      </Section>
 
       <div className="grid gap-row md:grid-cols-2">
-        <Panel title="colors">
+        <Section title="Colors">
           <ul>
             {COLORS.map(({ token, className }) => (
               <li key={token}>
@@ -42,17 +41,17 @@ export default function DesignPage() {
               </li>
             ))}
           </ul>
-        </Panel>
+        </Section>
 
-        <Panel title="type">
+        <Section title="Type">
           <p>regular text for most content</p>
           <p className="font-bold">bold for headings and labels</p>
           <p className="text-dim">dim for secondary details</p>
           <p className="text-accent">accent for actions and highlights</p>
           <p className="text-error">error: something went wrong</p>
-        </Panel>
+        </Section>
 
-        <Panel title="buttons">
+        <Section title="Buttons">
           <div className="flex flex-wrap gap-x-[2ch]">
             <Button type="button">run task</Button>
             <Button type="button">approve</Button>
@@ -61,12 +60,12 @@ export default function DesignPage() {
             </Button>
           </div>
           <p className="mt-row text-dim">Hover inverts the colors. Tab shows a dashed outline.</p>
-        </Panel>
+        </Section>
 
-        <Panel title="prompt">
+        <Section title="Prompt">
           <PromptInput aria-label="Task" placeholder="describe a task..." />
           <p className="mt-row text-dim">The caret and prompt turn accent on focus.</p>
-        </Panel>
+        </Section>
       </div>
     </Page>
   );

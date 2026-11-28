@@ -14,9 +14,10 @@ type AsciiHeadingProps = {
 };
 
 function Art({ text, maxCols, className }: { text: string; maxCols: number; className: string }) {
+  // Keeping the font's empty descender row gives every heading the same height.
   const art = figlet
     .textSync(text, { font: "Small", width: maxCols, whitespaceBreak: true })
-    .trimEnd();
+    .replace(/\n+$/, "");
   const cols = Math.max(...art.split("\n").map((line) => line.length));
   return (
     <pre
