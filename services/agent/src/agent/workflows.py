@@ -81,6 +81,10 @@ async def record_usage(task_id: UUID, agent: Agent, result: RunResult) -> None:
     )
 
 
+def learned_message(entries: list[str]) -> str:
+    return "learned:\n" + "\n".join(entries) if entries else "learned nothing new"
+
+
 async def learn(learning: Learning) -> list[str]:
     profile = await run_activity(activities.load_profile)
     agent = team.learner(learning.model, profile)
@@ -99,7 +103,15 @@ async def learn(learning: Learning) -> list[str]:
 class LearnWorkflow:
     @workflow.run
     async def run(self, learning: Learning) -> list[str]:
-        return await learn(learning)
+        entries = await learn(learning)
+        if workflow.patched("log-learning"):
+            await run_activity(
+                activities.add_event,
+                EventInput(
+                    task_id=learning.task_id, kind=EventKind.LOG, message=learned_message(entries)
+                ),
+            )
+        return entries
 
 
 @workflow.defn
@@ -180,8 +192,8 @@ class TaskWorkflow:
                     model=self._input.models.learner,
                 )
             )
-            if entries:
-                await self._event(EventKind.LOG, "learned:\n" + "\n".join(entries))
+            if entries or workflow.patched("log-learning"):
+                await self._event(EventKind.LOG, learned_message(entries))
         await self._update(status=status)
 
     async def _work(

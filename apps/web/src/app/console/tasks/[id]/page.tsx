@@ -104,20 +104,27 @@ async function TaskView({ params }: Pick<PageProps<"/console/tasks/[id]">, "para
       {finished && !rated && (
         <Section title="Rate this result">
           <form action={feedbackAction} className="flex flex-col">
-            {/* A disabled default button stops Enter in the text box from submitting a score. */}
-            <button type="submit" disabled hidden aria-hidden />
             <input type="hidden" name="taskId" value={task.id} />
             <PromptInput
               name="feedback"
               aria-label="Feedback"
               placeholder="what to do differently..."
             />
-            <div className="mt-row flex flex-wrap gap-x-[2ch]">
+            <fieldset className="mt-row flex flex-wrap gap-x-[2ch]">
+              <legend className="sr-only">Score</legend>
               {[1, 2, 3, 4, 5].map((score) => (
-                <Button key={score} type="submit" name="score" value={score}>
-                  {score}
-                </Button>
+                <label key={score}>
+                  <input type="radio" name="score" value={score} required className="peer sr-only" />
+                  <span className="inline-block h-row outline-accent peer-checked:bg-accent peer-checked:text-bg peer-focus-visible:outline-1 peer-focus-visible:outline-dashed hover:bg-fg hover:text-bg">
+                    [ {score} ]
+                  </span>
+                </label>
               ))}
+            </fieldset>
+            <div className="mt-row">
+              <Button type="submit" variant="primary">
+                save rating
+              </Button>
             </div>
           </form>
         </Section>

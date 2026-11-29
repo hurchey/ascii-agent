@@ -7,11 +7,20 @@ import { PromptInput } from "@/components/ascii/prompt-input";
 import { SignOutButton } from "@/components/console/auth-buttons";
 import { Status } from "@/components/console/status";
 import { getProfile, listTasks } from "@/lib/agent-api";
+import type { ProfileSource } from "@/lib/api/generated";
 import { requireOwner } from "@/lib/session";
 import { createTaskAction } from "./actions";
 
 export const metadata: Metadata = {
   title: "console | ascii-agent",
+};
+
+const SOURCE_LABEL: Record<ProfileSource, string> = {
+  console: "rating",
+  discord: "discord",
+  approval: "decision",
+  github: "github",
+  review: "reviewer",
 };
 
 export default function ConsolePage() {
@@ -55,7 +64,7 @@ async function Profile() {
     <ul>
       {entries.map((entry) => (
         <li key={entry.id} className="flex gap-col">
-          <span className="w-[9ch] shrink-0 text-dim">{entry.source}</span>
+          <span className="w-[9ch] shrink-0 text-dim">{SOURCE_LABEL[entry.source]}</span>
           <span>{entry.content}</span>
         </li>
       ))}
