@@ -127,7 +127,7 @@ The ASCII style stays, with restraint borrowed from [Conspectus](https://www.the
 
 - Terminal green stays the single accent color, used sparingly.
 - Hero and section headlines use the same block letters as the ASCII AGENT title: figlet ANSI Shadow, filled with dense green characters, with dimmer shadows. They decode from noise when they scroll into view. Screen readers get the plain text. Narrow screens get art wrapped at fewer columns.
-- Sections fade and rise in as they scroll into view. Content already on screen, visitors without JavaScript, and reduced-motion settings see everything immediately.
+- Sections fade and rise in as they scroll into view, and fade out again as they leave. Content already on screen, visitors without JavaScript, and reduced-motion settings see everything immediately.
 - The background mixes busy and calm. Behind the reading column it is a faint grid of `.` characters. The screen edges keep the dense moving waves. The pointer stirs up characters wherever it goes. The hero is the busiest area and calms as you scroll. A separate section shows scattered characters organizing into waves.
 - Detailed ASCII scenes use a 21-step character ramp, ordered dithering, and several tones of the palette at small cell sizes. The hero is a breaking wave made of code from the agent's first pull request, with ASCII AGENT carved in. Every other page opens with a shorter wave banner carved with its own name. One shared canvas hook draws the scenes, the background, and the noise animation.
 - The landing page has an announcement bar, a hero with two calls to action, a side-by-side against a plain chatbot, four numbered steps, a use-case list with a live task panel, plans, and a footer status line from the agent API's health check.

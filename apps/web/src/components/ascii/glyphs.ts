@@ -28,6 +28,11 @@ export function hash(x: number, y: number) {
   return s - Math.floor(s);
 }
 
+export function smoothstep(from: number, to: number, value: number) {
+  const t = Math.min(1, Math.max(0, (value - from) / (to - from)));
+  return t * t * (3 - 2 * t);
+}
+
 export function noise(x: number, y: number) {
   const xi = Math.floor(x);
   const yi = Math.floor(y);
@@ -50,6 +55,34 @@ export function fbm(x: number, y: number) {
     frequency *= 2;
   }
   return total;
+}
+
+export type BlockInk = "fill" | "shadow";
+
+const SHADOW_ARMS: Record<string, string> = {
+  "═": "lr",
+  "║": "ud",
+  "╔": "rd",
+  "╗": "ld",
+  "╚": "ru",
+  "╝": "lu",
+};
+
+// Ink at point (x, y) inside an ANSI Shadow glyph cell, with both axes running 0 to 1.
+// Shadow glyphs become thin strokes so the letters keep their outline when drawn densely.
+export function blockInk(glyph: string, x: number, y: number): BlockInk | null {
+  if (glyph === "█") return "fill";
+  if (glyph === "▀") return y < 0.5 ? "fill" : null;
+  if (glyph === "▄") return y >= 0.5 ? "fill" : null;
+  const arms = SHADOW_ARMS[glyph];
+  if (!arms) return null;
+  const across = Math.abs(y - 0.5) < 0.15;
+  const down = Math.abs(x - 0.5) < 0.25;
+  const reaches =
+    (across && (x < 0.5 ? arms.includes("l") : arms.includes("r"))) ||
+    (down && (y < 0.5 ? arms.includes("u") : arms.includes("d"))) ||
+    (across && down);
+  return reaches ? "shadow" : null;
 }
 
 export function emptyLayers(count: number, rows: number, cols: number) {

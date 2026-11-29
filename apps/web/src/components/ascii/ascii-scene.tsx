@@ -14,6 +14,7 @@ import {
   noise,
   pick,
   rampChar,
+  smoothstep,
 } from "./glyphs";
 import { pointerDistance, type Renderer, useAsciiCanvas } from "./use-ascii-canvas";
 
@@ -33,10 +34,10 @@ const INKS: Ink[] = [
 ];
 const ACCENT = TONES.length;
 const ACCENT_DIM = TONES.length + 1;
-const MIN_FONT = 5;
-const MAX_COLS = 180;
+const MIN_FONT = 4;
+const MAX_COLS = 260;
 const SETTLE_MS = 1400;
-const RIPPLE_RADIUS = 9;
+const RIPPLE_RADIUS = 13;
 
 const CURL_X = 0.64;
 const CURL_Y = 0.48;
@@ -45,6 +46,7 @@ const SPIRAL_GROWTH = 0.085;
 const TAU = Math.PI * 2;
 const SPIRAL_END = TAU * 1.1;
 const OUTER_ANGLE = Math.PI * 0.62;
+const HOLE_RADIUS = 0.09;
 
 type Water = { value: number; calm: boolean };
 
@@ -54,20 +56,21 @@ function wave(nx: number, ny: number, t: number, aspect: number): Water {
   const radius = Math.hypot(x, y);
   // Unwind the angle so phi runs from the curl's inner tip (0) to where it meets the swell.
   const base = (((OUTER_ANGLE - Math.atan2(y, x)) % TAU) + TAU) % TAU;
-  const outerPhi = SPIRAL_END - base;
   const thicknessAt = (phi: number) => 0.03 + 0.13 * (phi / SPIRAL_END) ** 1.1;
-  const outerEdge = SPIRAL_START + SPIRAL_GROWTH * outerPhi + thicknessAt(outerPhi);
-  // The mass of the wave fills everything inside its outermost winding.
-  let curl =
-    outerPhi >= 0 && radius < outerEdge
-      ? 0.16 + 0.34 * fbm(outerPhi * 3 - t * 0.9, radius * 14)
-      : 0;
-  for (let phi = outerPhi; phi >= 0; phi -= TAU) {
+  let curl = 0;
+  for (let phi = SPIRAL_END - base; phi >= 0; phi -= TAU) {
     const across = (radius - (SPIRAL_START + SPIRAL_GROWTH * phi)) / thicknessAt(phi);
-    if (Math.abs(across) > 1) continue;
+    if (across > 1) continue;
+    // Taper both ends of each winding so the curl has no hard edge where the angle wraps around.
+    const taper = smoothstep(0, 0.8, phi) * (1 - smoothstep(SPIRAL_END - 2.2, SPIRAL_END, phi));
+    // The mass of the wave fills everything inside the winding except a small hollow at its center.
+    const hollow = smoothstep(HOLE_RADIUS * 0.5, HOLE_RADIUS, radius);
+    curl = Math.max(curl, (0.16 + 0.34 * fbm(phi * 3 - t * 0.9, radius * 14)) * taper * hollow);
+    if (across < -1) continue;
     const streaks = fbm(phi * 5 - t * 1.4, across * 3 + phi * 2);
     const lip = Math.exp(-((across - 0.7) ** 2) * 8);
-    curl = Math.max(curl, (0.3 + 0.7 * streaks) * (1 - across * across * 0.5) + lip * 0.5);
+    const arm = (0.3 + 0.7 * streaks) * (1 - across * across * 0.5) + lip * 0.5;
+    curl = Math.max(curl, arm * taper);
   }
 
   const ripples = fbm(nx * 9 - t * 0.25, ny * 22);
@@ -83,17 +86,21 @@ function wave(nx: number, ny: number, t: number, aspect: number): Water {
     const value = Math.max(curl + spray * Math.exp(-radius * 2.5), sky + distant);
     return { value: Math.min(1, value), calm: false };
   }
-  const foam = Math.exp(-((depth * 28) ** 2)) * (0.25 + 0.5 * fbm(nx * 40 - t * 2, ny * 8));
+  // The curl fades into the swell, and the foam line stops where it meets the curl,
+  // so the wave and the ocean read as one body of water.
+  const foamLine = Math.exp(-((depth * 28) ** 2)) * (1 - Math.min(1, curl * 2));
+  const foam = foamLine * (0.25 + 0.5 * fbm(nx * 40 - t * 2, ny * 8));
   const swell = (0.2 + 0.6 * ripples) * Math.exp(-depth * 2.2) + foam;
+  const submerged = curl * (1 - smoothstep(0, 0.12, depth));
   return {
-    value: Math.min(1, Math.max(curl, swell)),
-    calm: curl === 0 && foam < 0.15 && ripples > 0.5,
+    value: Math.min(1, Math.max(submerged, swell)),
+    calm: submerged === 0 && foam < 0.15 && ripples > 0.5,
   };
 }
 
 type TitleCell = { filled: boolean; settleAt: number };
 
-function sceneRenderer(title: string, titleHeight: number): Renderer {
+function sceneRenderer(title: string, titleHeight: number, titleTop: number): Renderer {
   const lines = figlet
     .textSync(title, { font: "ANSI Shadow" })
     .split("\n")
@@ -109,7 +116,7 @@ function sceneRenderer(title: string, titleHeight: number): Renderer {
       const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       const scale = Math.min((cols * 0.82) / titleCols, (rows * titleHeight) / lines.length);
       const left = Math.floor((cols - titleCols * scale) / 2);
-      const top = Math.floor(rows * 0.12);
+      const top = Math.floor(rows * titleTop);
       titleCells = new Map();
       for (let row = 0; row < Math.ceil(lines.length * scale); row++) {
         for (let col = 0; col < Math.ceil(titleCols * scale); col++) {
@@ -133,7 +140,7 @@ function sceneRenderer(title: string, titleHeight: number): Renderer {
 
           if (titleCell) {
             const settled = now >= titleCell.settleAt && ripple < 0.4;
-            const value = 0.55 + 0.45 * noise(col * 0.4, row * 0.6 + t * 0.6) + shade * 0.3;
+            const value = 0.7 + 0.3 * noise(col * 0.4, row * 0.6 + t * 0.6) + shade * 0.15;
             layers[titleCell.filled ? ACCENT : ACCENT_DIM][row][col] = settled
               ? rampChar(value)
               : pick(NOISE);
@@ -156,13 +163,22 @@ function sceneRenderer(title: string, titleHeight: number): Renderer {
 
 type AsciiSceneProps = {
   title: string;
-  // Share of the scene's height the carved title may fill.
+  // Share of the scene's height the carved title may fill, and where its top edge sits.
   titleHeight?: number;
+  titleTop?: number;
   className?: string;
 };
 
-export function AsciiScene({ title, titleHeight = 0.3, className = "" }: AsciiSceneProps) {
-  const createRenderer = useCallback(() => sceneRenderer(title, titleHeight), [title, titleHeight]);
+export function AsciiScene({
+  title,
+  titleHeight = 0.3,
+  titleTop = 0.12,
+  className = "",
+}: AsciiSceneProps) {
+  const createRenderer = useCallback(
+    () => sceneRenderer(title, titleHeight, titleTop),
+    [title, titleHeight, titleTop],
+  );
   const ref = useAsciiCanvas(createRenderer);
   return <canvas ref={ref} aria-hidden className={`block w-full ${className}`} />;
 }

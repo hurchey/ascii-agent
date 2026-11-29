@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useFinePointer } from "./use-fine-pointer";
 
 type CursorMode = "arrow" | "pointer" | "text";
 
@@ -16,14 +17,6 @@ const OFFSETS: Record<CursorMode, string> = {
   text: "-translate-x-1/2 -translate-y-1/2",
 };
 
-const FINE_POINTER = "(pointer: fine)";
-
-function subscribeToPointer(onChange: () => void) {
-  const query = window.matchMedia(FINE_POINTER);
-  query.addEventListener("change", onChange);
-  return () => query.removeEventListener("change", onChange);
-}
-
 function modeFor(target: EventTarget | null): CursorMode {
   if (!(target instanceof Element)) return "arrow";
   if (target.closest("input, textarea, [contenteditable='true']")) return "text";
@@ -34,11 +27,7 @@ function modeFor(target: EventTarget | null): CursorMode {
 export function AsciiCursor() {
   const ref = useRef<HTMLDivElement>(null);
   const [mode, setMode] = useState<CursorMode>("arrow");
-  const finePointer = useSyncExternalStore(
-    subscribeToPointer,
-    () => window.matchMedia(FINE_POINTER).matches,
-    () => false,
-  );
+  const finePointer = useFinePointer();
 
   useEffect(() => {
     const cursor = ref.current;

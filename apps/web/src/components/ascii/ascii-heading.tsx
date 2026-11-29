@@ -1,6 +1,6 @@
 import figlet from "figlet";
 import ansiShadow from "figlet/importable-fonts/ANSI Shadow.js";
-import { GLYPH_WIDTH } from "./glyphs";
+import { GLYPH_WIDTH, LINE_HEIGHT } from "./glyphs";
 import { HeadingArt } from "./heading-art";
 
 figlet.parseFont("ANSI Shadow", ansiShadow);
@@ -8,32 +8,50 @@ figlet.parseFont("ANSI Shadow", ansiShadow);
 const WIDE_COLS = 88;
 const NARROW_COLS = 44;
 
-function art(text: string, maxCols: number) {
+type Level = 1 | 2 | 3;
+
+const HEADING = { 1: "h1", 2: "h2", 3: "h3" } as const;
+// Largest block cell per level, in rem. Cells shrink on narrow screens so the art always fits.
+// Level 3 headings are short labels, so they shrink instead of wrapping.
+const MAX_CELL_REM: Record<Level, number> = { 1: 1, 2: 1, 3: 0.5 };
+
+function art(text: string, maxCols: number, cellRem: number) {
   const lines = figlet
     .textSync(text, { font: "ANSI Shadow", width: maxCols, whitespaceBreak: true })
     .split("\n")
     .filter((line) => line.trim());
   const cols = Math.max(...lines.map((line) => line.length));
-  // Shrinks the art on narrow screens so its widest line always fits the container.
-  return { lines, style: { fontSize: `min(1rem, calc(100cqw / ${cols * GLYPH_WIDTH}))` } };
+  const style = {
+    width: `min(100%, ${cols * GLYPH_WIDTH * cellRem}rem)`,
+    aspectRatio: `${cols * GLYPH_WIDTH} / ${lines.length * LINE_HEIGHT}`,
+  };
+  return { lines, style };
 }
 
 type AsciiHeadingProps = {
   text: string;
-  level: 1 | 2;
+  level: Level;
   className?: string;
 };
 
 export function AsciiHeading({ text, level, className = "" }: AsciiHeadingProps) {
-  const Heading = level === 1 ? "h1" : "h2";
-  const wide = art(text, WIDE_COLS);
-  const narrow = art(text, NARROW_COLS);
+  const Heading = HEADING[level];
+  const wide = art(text, WIDE_COLS, MAX_CELL_REM[level]);
+  if (level === 3) {
+    return (
+      <div className={className}>
+        <Heading className="sr-only">{text}</Heading>
+        <HeadingArt lines={wide.lines} style={wide.style} className="block" />
+      </div>
+    );
+  }
+  const narrow = art(text, NARROW_COLS, MAX_CELL_REM[level]);
   return (
     <div className={`@container ${className}`}>
       <Heading className="sr-only">{text}</Heading>
       {/* Narrow containers get art wrapped at fewer columns so it stays readable. */}
       <HeadingArt lines={wide.lines} style={wide.style} className="hidden @2xl:block" />
-      <HeadingArt lines={narrow.lines} style={narrow.style} className="@2xl:hidden" />
+      <HeadingArt lines={narrow.lines} style={narrow.style} className="block @2xl:hidden" />
     </div>
   );
 }

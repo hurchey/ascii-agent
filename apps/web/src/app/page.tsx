@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { type ReactNode, Suspense } from "react";
+import { Children, type ReactNode, Suspense } from "react";
 import { AsciiScene } from "@/components/ascii/ascii-scene";
 import { AsciiHeading } from "@/components/ascii/ascii-heading";
 import { ButtonLink } from "@/components/ascii/button";
@@ -96,7 +96,9 @@ function LandingSection({
   return (
     <section id={id} className="flex scroll-mt-[4rlh] flex-col gap-row">
       <AsciiHeading level={2} text={title} />
-      <Reveal className="flex flex-col gap-row">{children}</Reveal>
+      {Children.map(children, (child) => (
+        <Reveal>{child}</Reveal>
+      ))}
     </section>
   );
 }
@@ -129,7 +131,11 @@ export default function Home() {
 
       <main className="mx-auto flex max-w-[96ch] flex-col gap-[4rlh] px-[2ch] pb-[2rlh]">
         <header className="flex min-h-[80dvh] flex-col justify-center bg-bg py-[2rlh]">
-          <AsciiScene title="ASCII AGENT" className="aspect-[4/3] md:aspect-[16/9]" />
+          <AsciiScene
+            title="ASCII AGENT"
+            titleTop={0.3}
+            className="aspect-[4/3] md:aspect-[16/11]"
+          />
           <AsciiHeading
             level={1}
             text="Agents that keep working while you're away."
@@ -171,11 +177,9 @@ export default function Home() {
           <NoiseToSignal />
           <ol className="grid gap-row md:grid-cols-4 md:gap-x-[2ch]">
             {STEPS.map(({ name, detail }, index) => (
-              <li key={name} className="bg-bg">
-                <p>
-                  <span className="text-dim">0{index + 1}</span>{" "}
-                  <span className="font-bold">{name}</span>
-                </p>
+              <li key={name} className="flex flex-col gap-row bg-bg">
+                <p className="text-dim">0{index + 1}</p>
+                <AsciiHeading level={3} text={name} />
                 <p className="text-dim">{detail}</p>
               </li>
             ))}
@@ -189,8 +193,9 @@ export default function Home() {
         <LandingSection id="plans" title="Plans">
           <div className="grid gap-row md:grid-cols-2">
             {PLANS.map(({ name, price, features, cta }) => (
-              <Panel key={name} title={name}>
-                <p className="text-accent">{price}</p>
+              <Panel key={name}>
+                <AsciiHeading level={3} text={name} className="mt-row" />
+                <p className="mt-row text-accent">{price}</p>
                 <ul className="mt-row">
                   {features.map((feature) => (
                     <li key={feature}>

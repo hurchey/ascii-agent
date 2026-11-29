@@ -19,6 +19,46 @@ export type Renderer = {
   draw: (grid: Grid, now: number, pointer: Pointer) => string[][][];
 };
 
+export function sizeCanvas(
+  canvas: HTMLCanvasElement,
+  context: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  fontSize: number,
+): Grid {
+  const ratio = window.devicePixelRatio;
+  canvas.width = width * ratio;
+  canvas.height = height * ratio;
+  context.setTransform(ratio, 0, 0, ratio, 0, 0);
+  context.font = `${fontSize}px ${getComputedStyle(document.body).fontFamily}`;
+  context.textBaseline = "top";
+  return {
+    width,
+    height,
+    fontSize,
+    cols: Math.ceil(width / (fontSize * GLYPH_WIDTH)),
+    rows: Math.ceil(height / (fontSize * LINE_HEIGHT)),
+  };
+}
+
+export function paintLayers(
+  context: CanvasRenderingContext2D,
+  grid: Grid,
+  inks: Ink[],
+  layers: string[][][],
+) {
+  const styles = getComputedStyle(document.documentElement);
+  context.clearRect(0, 0, grid.width, grid.height);
+  layers.forEach((lines, index) => {
+    context.fillStyle = styles.getPropertyValue(inks[index].color);
+    context.globalAlpha = inks[index].alpha;
+    lines.forEach((line, row) => {
+      context.fillText(line.join(""), 0, row * grid.fontSize * LINE_HEIGHT);
+    });
+  });
+  context.globalAlpha = 1;
+}
+
 type Options = { viewport?: boolean; frameMs?: number };
 
 export function useAsciiCanvas(
@@ -44,36 +84,12 @@ export function useAsciiCanvas(
     const layout = () => {
       const width = viewport ? window.innerWidth : canvas.clientWidth;
       const height = viewport ? window.innerHeight : canvas.clientHeight;
-      const fontSize = renderer.fontSize(width);
-      grid = {
-        width,
-        height,
-        fontSize,
-        cols: Math.ceil(width / (fontSize * GLYPH_WIDTH)),
-        rows: Math.ceil(height / (fontSize * LINE_HEIGHT)),
-      };
-      const ratio = window.devicePixelRatio;
-      canvas.width = width * ratio;
-      canvas.height = height * ratio;
-      context.setTransform(ratio, 0, 0, ratio, 0, 0);
-      context.font = `${fontSize}px ${getComputedStyle(document.body).fontFamily}`;
-      context.textBaseline = "top";
+      grid = sizeCanvas(canvas, context, width, height, renderer.fontSize(width));
       renderer.layout?.(grid);
     };
 
     const paint = (now: number) => {
-      const layers = renderer.draw(grid, now, pointer);
-      const styles = getComputedStyle(document.documentElement);
-      context.clearRect(0, 0, grid.width, grid.height);
-      layers.forEach((lines, index) => {
-        const ink = renderer.inks[index];
-        context.fillStyle = styles.getPropertyValue(ink.color);
-        context.globalAlpha = ink.alpha;
-        lines.forEach((line, row) => {
-          context.fillText(line.join(""), 0, row * grid.fontSize * LINE_HEIGHT);
-        });
-      });
-      context.globalAlpha = 1;
+      paintLayers(context, grid, renderer.inks, renderer.draw(grid, now, pointer));
     };
 
     const loop = (now: number) => {
