@@ -1,16 +1,13 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { z } from "zod";
 import { joinWaitlist } from "@/lib/agent-api";
-
-const WaitlistForm = z.object({
-  email: z.email(),
-  note: z.string().trim().max(1_000),
-});
+import { WaitlistForm } from "./form";
 
 export async function joinWaitlistAction(formData: FormData) {
-  const { email, note } = WaitlistForm.parse(Object.fromEntries(formData));
-  await joinWaitlist(email, note);
+  // Browsers accept addresses like "eric@gmail" that the stricter server check rejects.
+  const form = WaitlistForm.safeParse(Object.fromEntries(formData));
+  if (!form.success) redirect("/waitlist?invalid=1");
+  await joinWaitlist(form.data.email, form.data.note);
   redirect("/waitlist?joined=1");
 }
