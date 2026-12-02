@@ -5,6 +5,7 @@
     "dev": "pnpm --filter web dev",
     "build": "pnpm --filter web build",
     "lint": "pnpm --filter web lint",
+    "typecheck": "pnpm --filter web typecheck",
     "gen:api": "pnpm --filter web gen:api"
   },
   "packageManager": "pnpm@12.23.0"
