@@ -12,6 +12,12 @@ from agent.models import (
     TaskStatus,
 )
 
+TASK_WORKFLOW_PREFIX = "task-"
+
+
+def task_workflow_id(task_id: UUID) -> str:
+    return f"{TASK_WORKFLOW_PREFIX}{task_id}"
+
 
 class Plan(BaseModel):
     kind: TaskKind
@@ -67,6 +73,8 @@ class WorkflowInput(BaseModel):
     task_id: UUID
     models: TeamModels
     daily_spend_cap_usd: float
+    # Inputs recorded before this field existed decode as empty.
+    allowed_repos: list[str] = []
 
 
 class TaskSnapshot(BaseModel):
@@ -105,6 +113,7 @@ class GradeInput(BaseModel):
 
 
 class ApprovalInput(BaseModel):
+    approval_id: UUID
     task_id: UUID
     reason: ApprovalReason
     summary: str

@@ -28,6 +28,7 @@ flowchart LR
     worker --> gateway
     worker --> sandbox
     worker --> github
+    sandbox --> github
 ```
 
 ## Repo layout
@@ -43,7 +44,7 @@ flowchart LR
 ### Web app
 
 - Next.js App Router, TypeScript and Tailwind, deployed on Vercel.
-- The landing page is public. The console sits behind Auth.js GitHub login, and only the `hurchey` account may sign in.
+- The landing page is public. The console sits behind Better Auth GitHub login, and only the account with the verified `OWNER_EMAIL` may sign in.
 - The console talks only to the agent API, through server-side routes that hold the API secret. It never connects to the database.
 
 ### Agent API
@@ -58,7 +59,9 @@ flowchart LR
 - Runs every agent as a Temporal workflow, so work survives crashes and restarts and can wait hours for an approval.
 - Uses the OpenAI Agents SDK through the `temporalio-openai-agents` integration. Model calls run as Temporal activities.
 - Calls models through AI Gateway's OpenAI-compatible endpoint. OpenAI tracing is off.
-- Runs untrusted code in Vercel Sandbox.
+- Each agent has an AI Gateway fallback model. The planner and workers fall back to the reviewer's model, and the reviewer falls back to the worker's.
+- Every activity and model call retries at most 5 times. GitHub client errors fail at once. A task that runs out of retries is marked failed with an error event in the console.
+- Runs untrusted code in Vercel Sandbox. The coder may only work on repos in `ALLOWED_REPOS`, and its shell output is capped at 4,000 tokens per call.
 
 ### Database
 
@@ -69,10 +72,12 @@ Neon Postgres, owned by the agent service. Alembic manages migrations in `servic
 | task | A request, its kind (code or research), status and result |
 | task_event | Progress steps the console streams live |
 | approval | A pending human decision and its outcome |
-| grade | A score from me or the reviewer model, with any edits |
+| grade | A score from me or the reviewer model |
 | profile_entry | A learned preference used by every agent |
+| model_call | Tokens and cost of one model or search call, for the spend cap |
+| waitlist_entry | An email waiting for phase 2 access |
 
-Grades and edits double as the training dataset for the personal model.
+Grades double as the training dataset for the personal model. Edits are not stored yet.
 
 ## Task flow in phase 1
 
@@ -81,31 +86,31 @@ Grades and edits double as the training dataset for the personal model.
 3. The coder works in a sandbox and opens a pull request. The researcher writes a markdown report.
 4. A different model reviews the result and grades it. The worker retries up to 3 times.
 5. Anything on the approval list pauses the workflow and DMs me on Discord.
-6. The result, grade and any edits are saved. New preferences go into the profile.
+6. The result and grades are saved. New preferences go into the profile.
 
 ## Human approvals
 
 The agent stops and asks before it:
 
 - merges a pull request,
-- deploys to production,
 - spends past the daily cap,
-- creates a new agent,
-- touches secrets or messages other people,
 - gives up on a task after its last attempt.
+
+Later phases add approvals before it deploys to production, creates a new agent, or touches secrets or messages other people.
 
 Everything else runs without me.
 
 ## Spend limits
 
 - AI Gateway credits are prepaid on the `sincebecause-3377` Vercel account, with auto-recharge off.
-- The agent service tracks spend per task and stops at the daily cap: $5 during phase 1, $20 from phase 3.
+- The agent service records the cost of every model and search call, including calls in runs that fail. It checks the daily cap before every model call: $5 during phase 1, $20 from phase 3.
+- Costs use the primary model's price, even when a fallback model served the call.
 - An AI Gateway budget slightly above the cap is a backstop. Gateway budgets are soft, so the service cap is the real limit.
-- At most 3 agents run at once.
+- A limit of 3 agents running at once is planned but not enforced yet.
 
 ## Personal model
 
-1. Profile, from phase 1: learned preferences from my console chats, Discord messages, approvals and edits, and GitHub commits and reviews. Every agent gets the profile, whatever the model.
+1. Profile, from phase 1: learned preferences from my approval decisions and console ratings. Discord messages, edits, and GitHub commits and reviews come later. Every agent gets the profile, whatever the model. The learner never sees agent results, because research results can quote web pages.
 2. Fine-tuned model, from phase 5: an open-weight model trained on Together AI. Supervised fine-tuning on my writing, then DPO on my approve and reject decisions. It is served from Modal and routed through AI Gateway Private Inference. It drafts in my voice and predicts which approvals I'd accept, so it only pings me when unsure.
 
 Training data and model weights never go in this repo.

@@ -11,7 +11,7 @@ from temporalio.openai_agents import (
 )
 from temporalio.worker import Worker
 
-from agent.activities import ACTIVITIES, gateway_client
+from agent.activities import ACTIVITIES, RETRY_POLICY, gateway_client
 from agent.config import Settings
 from agent.workflows import LearnWorkflow, TaskWorkflow
 
@@ -19,7 +19,9 @@ from agent.workflows import LearnWorkflow, TaskWorkflow
 def agents_plugin() -> OpenAIAgentsPlugin:
     set_tracing_disabled(True)
     return OpenAIAgentsPlugin(
-        model_params=ModelActivityParameters(start_to_close_timeout=timedelta(minutes=5)),
+        model_params=ModelActivityParameters(
+            start_to_close_timeout=timedelta(minutes=5), retry_policy=RETRY_POLICY
+        ),
         model_provider=OpenAIProvider(openai_client=gateway_client(), use_responses=False),
         sandbox_clients=[SandboxClientProvider("vercel", VercelSandboxClient())],
         resolvable_worker_env_vars=["GITHUB_TOKEN"],

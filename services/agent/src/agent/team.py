@@ -1,17 +1,26 @@
 from datetime import date, timedelta
+from typing import Self
 
-from agents import Agent
+from agents import Agent, ModelSettings
 from agents.sandbox import Manifest, SandboxAgent
-from agents.sandbox.capabilities import Shell
+from agents.sandbox.capabilities import Shell, ShellToolSet
+from agents.sandbox.capabilities.tools.shell_tool import (
+    ExecCommandArgs,
+    ExecCommandTool,
+    WriteStdinArgs,
+    WriteStdinTool,
+)
 from agents.sandbox.manifest import EnvEntry, Environment
+from pydantic import model_validator
 from temporalio.openai_agents import TemporalWorkerEnvValue
 from temporalio.openai_agents.workflow import activity_as_tool
 
-from agent.activities import fetch_page, web_search
+from agent.activities import RETRY_POLICY, fetch_page, web_search
 from agent.schemas import CodeResult, Plan, ProfileUpdate, Review
 
 PLANNER = """You are the main agent. Read Eric's request and write a short plan.
 Choose kind "code" when the work changes files in a GitHub repo, and give the repo as owner/name.
+Code tasks may only use these repos: {repos}.
 Choose kind "research" when the answer is a written report. Set repo to null for research.
 Keep the plan proportional to the request: a simple factual question needs one or two steps.
 Never add requirements Eric did not ask for."""
@@ -22,12 +31,14 @@ key fact there. Cite sources inline as links and say when you checked them.
 Lead with the answer, then the supporting detail."""
 
 CODER = """You work in a fresh Linux sandbox with git installed. GH_TOKEN holds a GitHub token.
-1. Run: git clone https://x-access-token:$GH_TOKEN@github.com/{repo}.git repo && cd repo
-2. Run: git checkout {branch} || git checkout -b {branch}
-3. Make the change described in the plan. Keep it small and match the repo's style.
+1. Run: git config --global credential.helper \
+'!f() {{ echo username=x-access-token; echo "password=$GH_TOKEN"; }}; f'
+2. Run: git clone https://github.com/{repo}.git repo && cd repo
+3. Run: git checkout {branch} || git checkout -b {branch}
+4. Make the change described in the plan. Keep it small and match the repo's style.
    Edit files with shell commands, for example a short python3 script or cat with a heredoc.
-4. Run the repo's tests, linter, or build if they exist, and fix what you broke.
-5. Commit as "ascii-agent <agent@ascii-agent.dev>" and run: git push -u origin {branch}
+5. Run the repo's tests, linter, or build if they exist, and fix what you broke.
+6. Commit as "ascii-agent <agent@ascii-agent.dev>" and run: git push -u origin {branch}
 Never print the token. Return the branch, a pull request title and body, and a summary."""
 
 REVIEWER = """You review another agent's work against Eric's request.
@@ -42,6 +53,9 @@ about how Eric writes, decides, and wants work done. Keep only preferences that 
 one task. Write each as one short imperative sentence. Skip anything already in the profile.
 Return an empty list when there is nothing new."""
 
+# Shell output goes into the model input, which Temporal stores in history with a 2 MB limit.
+SHELL_OUTPUT_TOKENS = 4_000
+
 
 def with_profile(instructions: str, profile: list[str]) -> str:
     if not profile:
@@ -50,35 +64,88 @@ def with_profile(instructions: str, profile: list[str]) -> str:
     return f"{instructions}\n\nEric's preferences:\n{preferences}"
 
 
-def planner(model: str, profile: list[str]) -> Agent:
+def gateway_fallback(model: str) -> ModelSettings:
+    return ModelSettings(extra_body={"providerOptions": {"gateway": {"models": [model]}}})
+
+
+def capped_output(tokens: int | None) -> int:
+    return min(tokens or SHELL_OUTPUT_TOKENS, SHELL_OUTPUT_TOKENS)
+
+
+class CappedExecArgs(ExecCommandArgs):
+    @model_validator(mode="after")
+    def cap_output(self) -> Self:
+        self.max_output_tokens = capped_output(self.max_output_tokens)
+        return self
+
+
+class CappedWriteStdinArgs(WriteStdinArgs):
+    @model_validator(mode="after")
+    def cap_output(self) -> Self:
+        self.max_output_tokens = capped_output(self.max_output_tokens)
+        return self
+
+
+class CappedExecCommandTool(ExecCommandTool):
+    args_model = CappedExecArgs
+
+
+class CappedWriteStdinTool(WriteStdinTool):
+    args_model = CappedWriteStdinArgs
+
+
+def cap_shell_output(tools: ShellToolSet) -> None:
+    command = tools.exec_command
+    tools.exec_command = CappedExecCommandTool(
+        session=command.session, user=command.user, workspace_scope=command.workspace_scope
+    )
+    if tools.write_stdin is not None:
+        tools.write_stdin = CappedWriteStdinTool(session=tools.write_stdin.session)
+
+
+def planner(model: str, fallback: str, profile: list[str], repos: list[str]) -> Agent:
     return Agent(
-        name="planner", model=model, instructions=with_profile(PLANNER, profile), output_type=Plan
+        name="planner",
+        model=model,
+        model_settings=gateway_fallback(fallback),
+        instructions=with_profile(PLANNER.format(repos=", ".join(repos) or "none"), profile),
+        output_type=Plan,
     )
 
 
-def researcher(model: str, profile: list[str], today: date) -> Agent:
+def researcher(model: str, fallback: str, profile: list[str], today: date) -> Agent:
     return Agent(
         name="researcher",
         model=model,
+        model_settings=gateway_fallback(fallback),
         instructions=with_profile(RESEARCHER.format(today=today.isoformat()), profile),
         tools=[
-            activity_as_tool(web_search, start_to_close_timeout=timedelta(minutes=2)),
-            activity_as_tool(fetch_page, start_to_close_timeout=timedelta(minutes=1)),
+            activity_as_tool(
+                web_search,
+                start_to_close_timeout=timedelta(minutes=2),
+                retry_policy=RETRY_POLICY,
+            ),
+            activity_as_tool(
+                fetch_page,
+                start_to_close_timeout=timedelta(minutes=1),
+                retry_policy=RETRY_POLICY,
+            ),
         ],
     )
 
 
-def coder(model: str, profile: list[str], repo: str, branch: str) -> SandboxAgent:
+def coder(model: str, fallback: str, profile: list[str], repo: str, branch: str) -> SandboxAgent:
     token = EnvEntry(value=TemporalWorkerEnvValue(name="GITHUB_TOKEN"), ephemeral=True)
     return SandboxAgent(
         name="coder",
         model=model,
+        model_settings=gateway_fallback(fallback),
         instructions=with_profile(CODER.format(repo=repo, branch=branch), profile),
         output_type=CodeResult,
         default_manifest=Manifest(environment=Environment(value={"GH_TOKEN": token})),
         # The default Filesystem capability adds apply_patch, a freeform tool that only works
         # over the Responses API. Models here are called through Chat Completions.
-        capabilities=[Shell()],
+        capabilities=[Shell(configure_tools=cap_shell_output)],
     )
 
 
@@ -91,10 +158,11 @@ def learner(model: str, profile: list[str]) -> Agent:
     )
 
 
-def reviewer(model: str, profile: list[str]) -> Agent:
+def reviewer(model: str, fallback: str, profile: list[str]) -> Agent:
     return Agent(
         name="reviewer",
         model=model,
+        model_settings=gateway_fallback(fallback),
         instructions=with_profile(REVIEWER, profile),
         output_type=Review,
     )

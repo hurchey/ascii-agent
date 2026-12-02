@@ -32,7 +32,7 @@ The site combines two rendering approaches:
 
 | Part | Tech |
 | --- | --- |
-| Web | Next.js, TypeScript, Tailwind, Auth.js on Vercel |
+| Web | Next.js, TypeScript, Tailwind, Better Auth on Vercel |
 | Agent service | Python, FastAPI, OpenAI Agents SDK on Railway |
 | Durable execution | Temporal Cloud |
 | Models | Vercel AI Gateway |
@@ -49,10 +49,10 @@ See [docs/architecture.md](docs/architecture.md) for how the parts fit together.
 - [ ] Phase 1: first version
   - [x] ASCII design system: grid, panels, cursor, canvas background
   - [x] Public landing page
-  - [ ] Console behind GitHub login
+  - [x] Console behind GitHub login
   - [x] Main agent with one coder or researcher worker and a reviewer model
-  - [ ] Discord approvals and commands
-  - [ ] Task history with grades, and the personal profile
+  - [x] Discord approvals and commands
+  - [x] Task history with grades, and the personal profile
 - [ ] Phase 2: multi-user product
   - [x] Landing page redesign and waitlist
   - [ ] GitHub sign-in for everyone, invite-only access
@@ -83,7 +83,11 @@ uv run alembic upgrade head
 uv run uvicorn agent.api:app --env-file .env --port 8000
 ```
 
-`services/agent/.env` needs `DATABASE_URL`, `AI_GATEWAY_API_KEY`, `GITHUB_TOKEN`, `AGENT_API_SECRET`, `VERCEL_OIDC_TOKEN`, and the Discord values `DISCORD_APPLICATION_ID`, `DISCORD_PUBLIC_KEY`, `DISCORD_BOT_TOKEN`, and `DISCORD_OWNER_ID`. Register the Discord commands once with `uv run python -m agent.discord`.
+`services/agent/.env` needs `DATABASE_URL`, `AI_GATEWAY_API_KEY`, `GITHUB_TOKEN`, `AGENT_API_SECRET`, `ALLOWED_REPOS`, the Vercel Sandbox values `VERCEL_TOKEN`, `VERCEL_PROJECT_ID`, and `VERCEL_TEAM_ID`, and the Discord values `DISCORD_APPLICATION_ID`, `DISCORD_PUBLIC_KEY`, `DISCORD_BOT_TOKEN`, and `DISCORD_OWNER_ID`. Register the Discord commands once with `uv run python -m agent.discord`.
+
+`ALLOWED_REPOS` is a JSON list such as `["hurchey/ascii-agent"]`. Code tasks on any other repo fail. Make `GITHUB_TOKEN` a fine-grained token limited to those repos, and protect their default branches, because the coder holds the token inside the sandbox.
+
+Run the evals with `uv run python -m agent.evals`. They report how often the reviewer agrees with my ratings and run the planner on fixed cases. The planner cases call AI Gateway and cost a few cents.
 
 `apps/web/.env.development.local` needs `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `OWNER_EMAIL`, `AGENT_API_URL`, `AGENT_API_SECRET`, `GITHUB_CLIENT_ID`, and `GITHUB_CLIENT_SECRET`.
 

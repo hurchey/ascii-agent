@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     temporal_api_key: SecretStr | None = None
     task_queue: str = "ascii-agent"
     daily_spend_cap_usd: float = 5.0
+    allowed_repos: list[str] = []
     planner_model: str = "anthropic/claude-sonnet-5.5"
     worker_model: str = "anthropic/claude-sonnet-5.5"
     reviewer_model: str = "openai/gpt-6.2-sol"

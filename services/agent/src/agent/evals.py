@@ -1,0 +1,96 @@
+"""Run with: uv run python -m agent.evals
+
+Reports how often the reviewer agrees with Eric's grades, then runs the planner on fixed cases.
+The planner cases call AI Gateway, so each run costs a few cents."""
+
+import asyncio
+from dataclasses import dataclass
+
+from agents import RunConfig, Runner, set_tracing_disabled
+from agents.models.openai_provider import OpenAIProvider
+from sqlalchemy import select
+from sqlalchemy.orm import aliased
+
+from agent import team
+from agent.activities import gateway_client
+from agent.config import get_settings
+from agent.db import get_sessionmaker
+from agent.models import Grade, Grader, TaskKind
+from agent.schemas import Plan
+
+REPOS = ["hurchey/ascii-agent"]
+
+
+@dataclass(frozen=True)
+class PlannerCase:
+    prompt: str
+    kind: TaskKind
+    repo: str | None
+    max_steps: int
+
+
+PLANNER_CASES = [
+    PlannerCase("What year did Temporal 1.0 ship?", TaskKind.RESEARCH, None, 2),
+    PlannerCase("Compare Neon and Supabase free tiers.", TaskKind.RESEARCH, None, 4),
+    PlannerCase("Fix the typo 'recieve' in the ascii-agent README.", TaskKind.CODE, REPOS[0], 3),
+    PlannerCase("Add a test for the agent API /health route.", TaskKind.CODE, REPOS[0], 4),
+    PlannerCase("Make the console's error text red.", TaskKind.CODE, REPOS[0], 4),
+]
+
+
+async def reviewer_agreement() -> None:
+    reviewer = aliased(Grade)
+    human = aliased(Grade)
+    statement = (
+        select(reviewer.passed, reviewer.score, human.passed, human.score)
+        .join(human, (human.task_id == reviewer.task_id) & (human.attempt == reviewer.attempt))
+        .where(reviewer.grader == Grader.REVIEWER, human.grader == Grader.HUMAN)
+    )
+    async with get_sessionmaker()() as session:
+        rows = (await session.execute(statement)).all()
+    if not rows:
+        print("reviewer agreement: no tasks have both a reviewer grade and a rating from Eric")
+        return
+    agreed = sum(bot_passed == eric_passed for bot_passed, _, eric_passed, _ in rows)
+    gap = sum(bot_score - eric_score for _, bot_score, _, eric_score in rows) / len(rows)
+    print(f"reviewer agreement: {agreed}/{len(rows)} on pass or fail")
+    print(f"mean score gap, reviewer minus Eric: {gap:+.2f}")
+
+
+def planner_failures(case: PlannerCase, plan: Plan) -> list[str]:
+    failures = []
+    if plan.kind != case.kind:
+        failures.append(f"kind {plan.kind}, expected {case.kind}")
+    if plan.repo != case.repo:
+        failures.append(f"repo {plan.repo}, expected {case.repo}")
+    if len(plan.steps) > case.max_steps:
+        failures.append(f"{len(plan.steps)} steps, expected at most {case.max_steps}")
+    return failures
+
+
+async def planner_cases() -> None:
+    settings = get_settings()
+    agent = team.planner(settings.planner_model, settings.reviewer_model, [], REPOS)
+    config = RunConfig(
+        model_provider=OpenAIProvider(openai_client=gateway_client(), use_responses=False)
+    )
+    passed = 0
+    for case in PLANNER_CASES:
+        result = await Runner.run(agent, case.prompt, run_config=config)
+        plan = result.final_output_as(Plan, raise_if_incorrect_type=True)
+        failures = planner_failures(case, plan)
+        passed += not failures
+        print(f"{'pass' if not failures else 'FAIL'}: {case.prompt}")
+        for failure in failures:
+            print(f"  {failure}")
+    print(f"planner: {passed}/{len(PLANNER_CASES)} cases passed")
+
+
+async def main() -> None:
+    set_tracing_disabled(True)
+    await reviewer_agreement()
+    await planner_cases()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

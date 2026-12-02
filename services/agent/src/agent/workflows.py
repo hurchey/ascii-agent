@@ -1,5 +1,6 @@
 from collections.abc import Awaitable, Callable
 from datetime import timedelta
+from functools import partial
 from typing import Any, assert_never, overload
 from uuid import UUID
 
@@ -7,9 +8,20 @@ from temporalio import workflow
 from temporalio.exceptions import ApplicationError
 
 with workflow.unsafe.imports_passed_through():
-    from agents import Agent, RunConfig, Runner, RunResult
+    from agents import (
+        Agent,
+        ModelResponse,
+        RunConfig,
+        RunContextWrapper,
+        RunHooks,
+        Runner,
+        RunResult,
+        Tool,
+        TResponseInputItem,
+    )
     from agents.extensions.sandbox.vercel import VercelSandboxClientOptions
     from agents.sandbox import SandboxRunConfig
+    from agents.tool_context import ToolContext
     from temporalio.openai_agents.workflow import temporal_sandbox_client
 
     from agent import activities, team
@@ -43,6 +55,9 @@ MAX_ATTEMPTS = 3
 ACTIVITY_TIMEOUT = timedelta(minutes=2)
 SANDBOX_TIMEOUT = timedelta(minutes=30)
 REVIEW_DIFF_LIMIT = 60_000
+TOOL_LOG_LIMIT = 300
+# Histories recorded before this patch priced each run once, after it succeeded.
+USAGE_PER_MODEL_CALL = "usage-per-model-call"
 # The sandbox holds a GitHub token, so it may only reach GitHub and package registries.
 SANDBOX_ALLOWED_HOSTS = [
     "github.com",
@@ -65,7 +80,12 @@ async def run_activity[R](fn: Callable[[], Awaitable[R]]) -> R: ...
 async def run_activity[A, R](fn: Callable[[A], Awaitable[R]], arg: A) -> R: ...
 async def run_activity(fn: Callable[..., Awaitable[Any]], arg: Any = _NO_ARG) -> Any:
     args = [] if arg is _NO_ARG else [arg]
-    return await workflow.execute_activity(fn, args=args, start_to_close_timeout=ACTIVITY_TIMEOUT)
+    return await workflow.execute_activity(
+        fn,
+        args=args,
+        start_to_close_timeout=ACTIVITY_TIMEOUT,
+        retry_policy=activities.RETRY_POLICY,
+    )
 
 
 async def record_usage(task_id: UUID, agent: Agent, result: RunResult) -> None:
@@ -81,6 +101,51 @@ async def record_usage(task_id: UUID, agent: Agent, result: RunResult) -> None:
     )
 
 
+class UsageHooks(RunHooks[Any]):
+    def __init__(self, task_id: UUID) -> None:
+        self._task_id = task_id
+
+    async def on_llm_end(
+        self, context: RunContextWrapper[Any], agent: Agent[Any], response: ModelResponse
+    ) -> None:
+        await run_activity(
+            activities.record_usage,
+            UsageInput(
+                task_id=self._task_id,
+                model=str(agent.model),
+                input_tokens=response.usage.input_tokens,
+                output_tokens=response.usage.output_tokens,
+            ),
+        )
+
+
+class TaskHooks(UsageHooks):
+    def __init__(
+        self,
+        task_id: UUID,
+        check_budget: Callable[[], Awaitable[None]],
+        log: Callable[[str], Awaitable[None]],
+    ) -> None:
+        super().__init__(task_id)
+        self._check_budget = check_budget
+        self._log = log
+
+    async def on_llm_start(
+        self,
+        context: RunContextWrapper[Any],
+        agent: Agent[Any],
+        system_prompt: str | None,
+        input_items: list[TResponseInputItem],
+    ) -> None:
+        await self._check_budget()
+
+    async def on_tool_start(
+        self, context: RunContextWrapper[Any], agent: Agent[Any], tool: Tool
+    ) -> None:
+        arguments = context.tool_arguments if isinstance(context, ToolContext) else ""
+        await self._log(f"{agent.name} {tool.name} {arguments}"[:TOOL_LOG_LIMIT])
+
+
 def learned_message(entries: list[str]) -> str:
     return "learned:\n" + "\n".join(entries) if entries else "learned nothing new"
 
@@ -88,8 +153,11 @@ def learned_message(entries: list[str]) -> str:
 async def learn(learning: Learning) -> list[str]:
     profile = await run_activity(activities.load_profile)
     agent = team.learner(learning.model, profile)
-    result = await Runner.run(agent, learning.material)
-    await record_usage(learning.task_id, agent, result)
+    if workflow.patched(USAGE_PER_MODEL_CALL):
+        result = await Runner.run(agent, learning.material, hooks=UsageHooks(learning.task_id))
+    else:
+        result = await Runner.run(agent, learning.material)
+        await record_usage(learning.task_id, agent, result)
     entries = result.final_output_as(ProfileUpdate, raise_if_incorrect_type=True).entries
     if entries:
         await run_activity(
@@ -142,19 +210,28 @@ class TaskWorkflow:
         prompt = (await run_activity(activities.get_task, self._input.task_id)).prompt
         self._profile = await run_activity(activities.load_profile)
 
+        models = self._input.models
         await self._update(status=TaskStatus.PLANNING)
         plan = await self._run_agent(
-            team.planner(self._input.models.planner, self._profile), prompt, Plan
+            team.planner(models.planner, models.reviewer, self._profile, self._input.allowed_repos),
+            prompt,
+            Plan,
         )
         plan_text = "\n".join([plan.summary, *(f"{i}. {s}" for i, s in enumerate(plan.steps, 1))])
         await self._update(kind=plan.kind, repo=plan.repo, plan=plan_text)
         await self._event(EventKind.PLAN, plan_text)
+        if (
+            plan.repo is not None
+            and workflow.patched("allowed-repos")
+            and plan.repo not in self._input.allowed_repos
+        ):
+            raise ApplicationError(f"{plan.repo} is not in ALLOWED_REPOS", non_retryable=True)
 
         attempts = 0
         pr_url: str | None = None
+        feedback: str | None = None
         while True:
             passed = False
-            feedback: str | None = None
             for _ in range(MAX_ATTEMPTS):
                 attempts += 1
                 await self._update(status=TaskStatus.RUNNING, attempts=attempts)
@@ -166,17 +243,21 @@ class TaskWorkflow:
                 feedback = review.feedback
             if passed:
                 break
-            gave_up = await self._ask(
+            decision = await self._ask(
                 ApprovalReason.GIVE_UP,
                 f"Failed review {attempts} times. Approve to give up, reject to try again.",
             )
-            if gave_up:
+            if decision.approved:
                 await self._finish(prompt, TaskStatus.FAILED)
                 return
+            if decision.note:
+                feedback = f"{feedback}\n\nEric's note on trying again:\n{decision.note}"
 
-        if pr_url is not None and await self._ask(ApprovalReason.MERGE_PR, f"Merge {pr_url}?"):
-            await run_activity(activities.merge_pull_request, pr_url)
-            await self._event(EventKind.RESULT, f"merged {pr_url}")
+        if pr_url is not None:
+            merge = await self._ask(ApprovalReason.MERGE_PR, f"Merge {pr_url}?")
+            if merge.approved:
+                await run_activity(activities.merge_pull_request, pr_url)
+                await self._event(EventKind.RESULT, f"merged {pr_url}")
         await self._finish(prompt, TaskStatus.DONE)
 
     async def _finish(self, prompt: str, status: TaskStatus) -> None:
@@ -212,7 +293,9 @@ class TaskWorkflow:
         match plan.kind:
             case TaskKind.RESEARCH:
                 report = await self._run_agent(
-                    team.researcher(models.worker, self._profile, workflow.now().date()),
+                    team.researcher(
+                        models.worker, models.reviewer, self._profile, workflow.now().date()
+                    ),
                     brief,
                     str,
                 )
@@ -235,7 +318,7 @@ class TaskWorkflow:
                     ),
                 )
                 result = await self._run_agent(
-                    team.coder(models.worker, self._profile, plan.repo, branch),
+                    team.coder(models.worker, models.reviewer, self._profile, plan.repo, branch),
                     brief,
                     CodeResult,
                     run_config=RunConfig(sandbox=sandbox),
@@ -261,8 +344,9 @@ class TaskWorkflow:
 
     async def _review(self, prompt: str, plan_text: str, work: str, attempt: int) -> Review:
         await self._update(status=TaskStatus.REVIEWING)
+        models = self._input.models
         review = await self._run_agent(
-            team.reviewer(self._input.models.reviewer, self._profile),
+            team.reviewer(models.reviewer, models.worker, self._profile),
             f"Request:\n{prompt}\n\nPlan:\n{plan_text}\n\nWork:\n{work}",
             Review,
         )
@@ -284,9 +368,17 @@ class TaskWorkflow:
         run_config: RunConfig | None = None,
         max_turns: int = 20,
     ) -> T:
-        await self._check_budget()
-        result = await Runner.run(agent, prompt, run_config=run_config, max_turns=max_turns)
-        await record_usage(self._input.task_id, agent, result)
+        if workflow.patched(USAGE_PER_MODEL_CALL):
+            hooks = TaskHooks(
+                self._input.task_id, self._check_budget, partial(self._event, EventKind.LOG)
+            )
+            result = await Runner.run(
+                agent, prompt, run_config=run_config, max_turns=max_turns, hooks=hooks
+            )
+        else:
+            await self._check_budget()
+            result = await Runner.run(agent, prompt, run_config=run_config, max_turns=max_turns)
+            await record_usage(self._input.task_id, agent, result)
         return result.final_output_as(output_type, raise_if_incorrect_type=True)
 
     async def _check_budget(self) -> None:
@@ -296,17 +388,21 @@ class TaskWorkflow:
         cap = self._input.daily_spend_cap_usd
         if spent < cap:
             return
-        if not await self._ask(
+        decision = await self._ask(
             ApprovalReason.SPEND, f"Spent ${spent:.2f} today, over the ${cap:.2f} cap. Continue?"
-        ):
+        )
+        if not decision.approved:
             raise ApplicationError("Stopped at the daily spend cap")
         self._over_cap_approved = True
 
-    async def _ask(self, reason: ApprovalReason, summary: str) -> bool:
+    async def _ask(self, reason: ApprovalReason, summary: str) -> Decision:
         task_id = self._input.task_id
+        # Histories recorded before the workflow chose the id replay the id the activity made.
         approval_id = await run_activity(
             activities.create_approval,
-            ApprovalInput(task_id=task_id, reason=reason, summary=summary),
+            ApprovalInput(
+                approval_id=workflow.uuid4(), task_id=task_id, reason=reason, summary=summary
+            ),
         )
         await run_activity(
             activities.notify_approval,
@@ -321,7 +417,7 @@ class TaskWorkflow:
         note = f": {decision.note}" if decision.note else ""
         await self._event(EventKind.APPROVAL, f"{verdict}{note}")
         self._decisions_made.append(f"Eric {verdict} '{summary}'{note}")
-        return decision.approved
+        return decision
 
     async def _update(
         self,

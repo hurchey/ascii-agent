@@ -42,7 +42,14 @@ from agent.models import (
     TaskStatus,
     WaitlistEntry,
 )
-from agent.schemas import PASS_SCORE, Decision, Learning, TeamModels, WorkflowInput
+from agent.schemas import (
+    PASS_SCORE,
+    Decision,
+    Learning,
+    TeamModels,
+    WorkflowInput,
+    task_workflow_id,
+)
 from agent.temporal import build_worker, connect
 from agent.workflows import LearnWorkflow, TaskWorkflow
 
@@ -165,10 +172,6 @@ class ProfileEntryOut(OrmModel):
     created_at: datetime
 
 
-def workflow_id(task_id: uuid.UUID) -> str:
-    return f"task-{task_id}"
-
-
 async def recent_tasks(limit: int) -> list[Task]:
     async with get_sessionmaker()() as session:
         tasks = await session.scalars(select(Task).order_by(Task.created_at.desc()).limit(limit))
@@ -205,8 +208,9 @@ async def start_task(client: Client, prompt: str, source: TaskSource) -> Task:
                 learner=settings.cheap_model,
             ),
             daily_spend_cap_usd=settings.daily_spend_cap_usd,
+            allowed_repos=settings.allowed_repos,
         ),
-        id=workflow_id(task.id),
+        id=task_workflow_id(task.id),
         task_queue=settings.task_queue,
     )
     return task
@@ -219,7 +223,7 @@ async def decide(client: Client, approval_id: uuid.UUID, decision: DecisionIn) -
         raise HTTPException(status_code=404, detail="Approval not found")
     if approval.status != ApprovalStatus.PENDING:
         raise HTTPException(status_code=409, detail=f"Approval already {approval.status}")
-    handle = client.get_workflow_handle(workflow_id(approval.task_id))
+    handle = client.get_workflow_handle(task_workflow_id(approval.task_id))
     await handle.signal(
         TaskWorkflow.decide,
         Decision(approval_id=approval_id, approved=decision.approved, note=decision.note),
@@ -287,9 +291,10 @@ async def give_feedback(
         Learning(
             task_id=task.id,
             source=ProfileSource.CONSOLE,
+            # The result can quote fetched web pages, so it never reaches the learner.
             material=(
                 f"Eric rated this result {body.score}/5 and said: {body.feedback or '(nothing)'}"
-                f"\n\nRequest:\n{task.prompt}\n\nResult:\n{(task.result or '')[:4_000]}"
+                f"\n\nRequest:\n{task.prompt}"
             ),
             model=settings.cheap_model,
         ),

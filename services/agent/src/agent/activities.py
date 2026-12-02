@@ -9,7 +9,10 @@ import httpx
 from bs4 import BeautifulSoup
 from openai import AsyncOpenAI
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
 from temporalio import activity
+from temporalio.common import RetryPolicy
+from temporalio.exceptions import ApplicationError
 
 from agent import discord
 from agent.config import get_settings
@@ -24,6 +27,7 @@ from agent.models import (
     TaskEvent,
 )
 from agent.schemas import (
+    TASK_WORKFLOW_PREFIX,
     ApprovalInput,
     ApprovalNotice,
     Decision,
@@ -41,12 +45,16 @@ GITHUB_API = "https://api.github.com"
 PAGE_TEXT_LIMIT = 20_000
 MAX_PAGE_BYTES = 2_000_000
 MAX_REDIRECTS = 5
+RETRY_POLICY = RetryPolicy(maximum_attempts=5)
 
 
 @cache
 def gateway_client() -> AsyncOpenAI:
+    # Temporal retries failed activities, so the client must not retry on its own.
     return AsyncOpenAI(
-        base_url=GATEWAY_URL, api_key=get_settings().ai_gateway_api_key.get_secret_value()
+        base_url=GATEWAY_URL,
+        api_key=get_settings().ai_gateway_api_key.get_secret_value(),
+        max_retries=0,
     )
 
 
@@ -55,6 +63,14 @@ def github_headers() -> dict[str, str]:
         "Authorization": f"Bearer {get_settings().github_token.get_secret_value()}",
         "Accept": "application/vnd.github+json",
     }
+
+
+def raise_for_github(response: httpx.Response) -> None:
+    if response.is_client_error and response.status_code != 429:
+        raise ApplicationError(
+            f"GitHub returned {response.status_code}: {response.text[:500]}", non_retryable=True
+        )
+    response.raise_for_status()
 
 
 _prices: dict[str, tuple[Decimal, Decimal]] = {}
@@ -69,6 +85,8 @@ async def model_prices(model: str) -> tuple[Decimal, Decimal]:
             pricing = entry.get("pricing") or {}
             if "input" in pricing and "output" in pricing:
                 _prices[entry["id"]] = (Decimal(pricing["input"]), Decimal(pricing["output"]))
+    if model not in _prices:
+        raise ApplicationError(f"AI Gateway lists no price for {model}", non_retryable=True)
     return _prices[model]
 
 
@@ -156,11 +174,19 @@ async def save_grade(grade: GradeInput) -> None:
 
 @activity.defn
 async def create_approval(request: ApprovalInput) -> UUID:
+    statement = (
+        insert(Approval)
+        .values(
+            id=request.approval_id,
+            task_id=request.task_id,
+            reason=request.reason,
+            summary=request.summary,
+        )
+        .on_conflict_do_nothing(index_elements=[Approval.id])
+    )
     async with get_sessionmaker().begin() as session:
-        approval = Approval(task_id=request.task_id, reason=request.reason, summary=request.summary)
-        session.add(approval)
-        await session.flush()
-        return approval.id
+        await session.execute(statement)
+    return request.approval_id
 
 
 @activity.defn
@@ -180,9 +206,22 @@ async def resolve_approval(decision: Decision) -> None:
 @activity.defn
 async def web_search(query: str) -> str:
     """Search the web and return a cited summary of what the results say."""
+    workflow_id = activity.info().workflow_id
+    if workflow_id is None:
+        raise ApplicationError("web_search runs only inside a task workflow", non_retryable=True)
+    model = get_settings().search_model
     response = await gateway_client().chat.completions.create(
-        model=get_settings().search_model,
-        messages=[{"role": "user", "content": query}],
+        model=model, messages=[{"role": "user", "content": query}]
+    )
+    if response.usage is None:
+        raise ApplicationError(f"{model} returned no token usage", non_retryable=True)
+    await record_usage(
+        UsageInput(
+            task_id=UUID(workflow_id.removeprefix(TASK_WORKFLOW_PREFIX)),
+            model=model,
+            input_tokens=response.usage.prompt_tokens,
+            output_tokens=response.usage.completion_tokens,
+        )
     )
     return response.choices[0].message.content or ""
 
@@ -230,11 +269,12 @@ async def fetch_page(url: str) -> str:
 
 @activity.defn
 async def open_pull_request(request: PullRequestInput) -> str:
+    pulls_url = f"{GITHUB_API}/repos/{request.repo}/pulls"
     async with httpx.AsyncClient(headers=github_headers()) as client:
         repo = await client.get(f"{GITHUB_API}/repos/{request.repo}")
-        repo.raise_for_status()
+        raise_for_github(repo)
         response = await client.post(
-            f"{GITHUB_API}/repos/{request.repo}/pulls",
+            pulls_url,
             json={
                 "title": request.title,
                 "body": request.body,
@@ -242,7 +282,14 @@ async def open_pull_request(request: PullRequestInput) -> str:
                 "base": repo.json()["default_branch"],
             },
         )
-        response.raise_for_status()
+        # A retry after GitHub created the pull request gets 422, so return the open one.
+        if response.status_code == 422:
+            owner = request.repo.split("/")[0]
+            existing = await client.get(pulls_url, params={"head": f"{owner}:{request.branch}"})
+            raise_for_github(existing)
+            if pulls := existing.json():
+                return pulls[0]["html_url"]
+        raise_for_github(response)
         return response.json()["html_url"]
 
 
@@ -256,7 +303,7 @@ async def pull_request_diff(pr_url: str) -> str:
     headers = github_headers() | {"Accept": "application/vnd.github.diff"}
     async with httpx.AsyncClient(headers=headers) as client:
         response = await client.get(pull_request_api_url(pr_url))
-        response.raise_for_status()
+        raise_for_github(response)
         return response.text
 
 
@@ -264,7 +311,7 @@ async def pull_request_diff(pr_url: str) -> str:
 async def merge_pull_request(pr_url: str) -> None:
     async with httpx.AsyncClient(headers=github_headers()) as client:
         response = await client.put(f"{pull_request_api_url(pr_url)}/merge")
-        response.raise_for_status()
+        raise_for_github(response)
 
 
 ACTIVITIES = [
