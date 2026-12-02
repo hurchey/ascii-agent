@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { EventKind, EventOut } from "@/lib/api/generated";
 import { zEventOut } from "@/lib/api/generated/zod.gen";
 
@@ -21,17 +21,23 @@ type LiveEventsProps = {
   finished: boolean;
 };
 
+function mergeEvents(snapshot: EventOut[], streamed: EventOut[]): EventOut[] {
+  const byId = new Map([...snapshot, ...streamed].map((event) => [event.id, event]));
+  return [...byId.values()].sort((a, b) => a.id - b.id);
+}
+
 export function LiveEvents({ taskId, initialEvents, finished }: LiveEventsProps) {
   const router = useRouter();
-  const [events, setEvents] = useState(initialEvents);
+  const [streamed, setStreamed] = useState<EventOut[]>([]);
+  // router.refresh() sends a newer snapshot, but the open stream keeps its starting point.
+  const startAfter = useRef(initialEvents.at(-1)?.id ?? 0);
 
   useEffect(() => {
     if (finished) return;
-    const after = initialEvents.at(-1)?.id ?? 0;
-    const source = new EventSource(`/api/tasks/${taskId}/events?after=${after}`);
+    const source = new EventSource(`/api/tasks/${taskId}/events?after=${startAfter.current}`);
     source.onmessage = (message) => {
       const event = zEventOut.parse(JSON.parse(message.data));
-      setEvents((current) => [...current, event]);
+      setStreamed((current) => [...current, event]);
       if (event.kind !== "log") router.refresh();
     };
     source.addEventListener("end", () => {
@@ -39,8 +45,9 @@ export function LiveEvents({ taskId, initialEvents, finished }: LiveEventsProps)
       router.refresh();
     });
     return () => source.close();
-  }, [taskId, initialEvents, finished, router]);
+  }, [taskId, finished, router]);
 
+  const events = mergeEvents(initialEvents, streamed);
   if (events.length === 0) return <p className="text-dim">waiting for the first step...</p>;
 
   return (

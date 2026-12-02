@@ -7,11 +7,14 @@ export async function GET(request: NextRequest, context: RouteContext<"/api/task
   if (!(await ownerSession())) return new Response("Unauthorized", { status: 401 });
 
   const id = z.uuid().safeParse((await context.params).id);
+  // EventSource sends Last-Event-ID when it reconnects, so resume after the last event it saw.
   const after = z.coerce
     .number()
     .int()
     .nonnegative()
-    .safeParse(request.nextUrl.searchParams.get("after") ?? 0);
+    .safeParse(
+      request.headers.get("last-event-id") ?? request.nextUrl.searchParams.get("after") ?? 0,
+    );
   if (!id.success || !after.success) return new Response("Bad request", { status: 400 });
 
   const upstream = await streamEvents(id.data, after.data);
