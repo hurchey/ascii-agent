@@ -14,6 +14,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 from temporalio.client import Client
+from temporalio.service import RPCError
 
 from agent.config import get_settings
 from agent.db import get_sessionmaker
@@ -188,6 +189,7 @@ async def start_task(client: Client, prompt: str, source: TaskSource) -> Task:
             .where(
                 Task.prompt == prompt,
                 Task.source == source,
+                Task.status != TaskStatus.FAILED,
                 Task.created_at > func.now() - DUPLICATE_WINDOW,
             )
             .order_by(Task.created_at.desc())
@@ -197,23 +199,40 @@ async def start_task(client: Client, prompt: str, source: TaskSource) -> Task:
             return duplicate
         task = Task(prompt=prompt, source=source)
         session.add(task)
-    await client.start_workflow(
-        TaskWorkflow.run,
-        WorkflowInput(
-            task_id=task.id,
-            models=TeamModels(
-                planner=settings.planner_model,
-                worker=settings.worker_model,
-                reviewer=settings.reviewer_model,
-                learner=settings.cheap_model,
+    try:
+        await client.start_workflow(
+            TaskWorkflow.run,
+            WorkflowInput(
+                task_id=task.id,
+                models=TeamModels(
+                    planner=settings.planner_model,
+                    worker=settings.worker_model,
+                    reviewer=settings.reviewer_model,
+                    learner=settings.cheap_model,
+                ),
+                daily_spend_cap_usd=settings.daily_spend_cap_usd,
+                allowed_repos=settings.allowed_repos,
             ),
-            daily_spend_cap_usd=settings.daily_spend_cap_usd,
-            allowed_repos=settings.allowed_repos,
-        ),
-        id=task_workflow_id(task.id),
-        task_queue=settings.task_queue,
-    )
+            id=task_workflow_id(task.id),
+            task_queue=settings.task_queue,
+        )
+    except RPCError as error:
+        await fail_unstarted_task(task.id, error)
+        raise
     return task
+
+
+async def fail_unstarted_task(task_id: uuid.UUID, error: RPCError) -> None:
+    async with get_sessionmaker().begin() as session:
+        task = await session.get_one(Task, task_id)
+        task.status = TaskStatus.FAILED
+        session.add(
+            TaskEvent(
+                task_id=task_id,
+                kind=EventKind.ERROR,
+                message=f"Temporal did not start the task: {error.message}",
+            )
+        )
 
 
 async def decide(client: Client, approval_id: uuid.UUID, decision: DecisionIn) -> None:
