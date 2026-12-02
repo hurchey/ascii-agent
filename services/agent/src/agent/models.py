@@ -107,6 +107,7 @@ class TaskEvent(Base):
     task_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"))
     kind: Mapped[EventKind] = mapped_column(_text_enum(EventKind))
     message: Mapped[str]
+    activity_key: Mapped[str | None] = mapped_column(unique=True)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 
@@ -144,6 +145,7 @@ class Grade(Base):
     score: Mapped[int]
     passed: Mapped[bool]
     feedback: Mapped[str]
+    activity_key: Mapped[str | None] = mapped_column(unique=True)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 
@@ -156,6 +158,7 @@ class ModelCall(Base):
     input_tokens: Mapped[int]
     output_tokens: Mapped[int]
     cost_usd: Mapped[Decimal] = mapped_column(Numeric(12, 6))
+    activity_key: Mapped[str | None] = mapped_column(unique=True)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now(), index=True)
 
 
@@ -184,4 +187,5 @@ class ProfileEntry(Base):
     source: Mapped[ProfileSource] = mapped_column(_text_enum(ProfileSource))
     task_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("tasks.id", ondelete="SET NULL"))
     active: Mapped[bool] = mapped_column(default=True)
+    activity_key: Mapped[str | None] = mapped_column(unique=True)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())

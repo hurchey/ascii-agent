@@ -9,7 +9,7 @@ import httpx
 from bs4 import BeautifulSoup
 from openai import AsyncOpenAI
 from sqlalchemy import func, select
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.dialects.postgresql import Insert, insert
 from temporalio import activity
 from temporalio.common import RetryPolicy
 from temporalio.exceptions import ApplicationError
@@ -90,6 +90,21 @@ async def model_prices(model: str) -> tuple[Decimal, Decimal]:
     return _prices[model]
 
 
+def activity_key(*parts: int) -> str:
+    info = activity.info()
+    if info.workflow_run_id is None:
+        raise ApplicationError(
+            f"{info.activity_type} runs only inside a workflow", non_retryable=True
+        )
+    return ":".join([info.workflow_run_id, info.activity_id, *map(str, parts)])
+
+
+async def insert_once(statement: Insert) -> None:
+    # A retry after the commit landed would insert the same rows again.
+    async with get_sessionmaker().begin() as session:
+        await session.execute(statement.on_conflict_do_nothing(index_elements=["activity_key"]))
+
+
 @activity.defn
 async def get_task(task_id: UUID) -> TaskSnapshot:
     async with get_sessionmaker()() as session:
@@ -107,8 +122,14 @@ async def update_task(update: TaskUpdate) -> None:
 
 @activity.defn
 async def add_event(event: EventInput) -> None:
-    async with get_sessionmaker().begin() as session:
-        session.add(TaskEvent(task_id=event.task_id, kind=event.kind, message=event.message))
+    await insert_once(
+        insert(TaskEvent).values(
+            task_id=event.task_id,
+            kind=event.kind,
+            message=event.message,
+            activity_key=activity_key(),
+        )
+    )
 
 
 @activity.defn
@@ -122,11 +143,19 @@ async def load_profile() -> list[str]:
 
 @activity.defn
 async def save_profile_entries(request: ProfileEntriesInput) -> None:
-    async with get_sessionmaker().begin() as session:
-        session.add_all(
-            ProfileEntry(content=entry, source=request.source, task_id=request.task_id)
-            for entry in request.entries
+    await insert_once(
+        insert(ProfileEntry).values(
+            [
+                {
+                    "content": entry,
+                    "source": request.source,
+                    "task_id": request.task_id,
+                    "activity_key": activity_key(index),
+                }
+                for index, entry in enumerate(request.entries)
+            ]
         )
+    )
 
 
 @activity.defn
@@ -141,35 +170,38 @@ async def spend_today() -> float:
         return float(total or 0)
 
 
+async def save_model_call(usage: UsageInput, key: str) -> None:
+    input_price, output_price = await model_prices(usage.model)
+    await insert_once(
+        insert(ModelCall).values(
+            task_id=usage.task_id,
+            model=usage.model,
+            input_tokens=usage.input_tokens,
+            output_tokens=usage.output_tokens,
+            cost_usd=input_price * usage.input_tokens + output_price * usage.output_tokens,
+            activity_key=key,
+        )
+    )
+
+
 @activity.defn
 async def record_usage(usage: UsageInput) -> None:
-    input_price, output_price = await model_prices(usage.model)
-    cost = input_price * usage.input_tokens + output_price * usage.output_tokens
-    async with get_sessionmaker().begin() as session:
-        session.add(
-            ModelCall(
-                task_id=usage.task_id,
-                model=usage.model,
-                input_tokens=usage.input_tokens,
-                output_tokens=usage.output_tokens,
-                cost_usd=cost,
-            )
-        )
+    await save_model_call(usage, activity_key())
 
 
 @activity.defn
 async def save_grade(grade: GradeInput) -> None:
-    async with get_sessionmaker().begin() as session:
-        session.add(
-            Grade(
-                task_id=grade.task_id,
-                attempt=grade.attempt,
-                grader=grade.grader,
-                score=grade.review.score,
-                passed=grade.review.passed,
-                feedback=grade.review.feedback,
-            )
+    await insert_once(
+        insert(Grade).values(
+            task_id=grade.task_id,
+            attempt=grade.attempt,
+            grader=grade.grader,
+            score=grade.review.score,
+            passed=grade.review.passed,
+            feedback=grade.review.feedback,
+            activity_key=activity_key(),
         )
+    )
 
 
 @activity.defn
@@ -215,13 +247,15 @@ async def web_search(query: str) -> str:
     )
     if response.usage is None:
         raise ApplicationError(f"{model} returned no token usage", non_retryable=True)
-    await record_usage(
+    # Every attempt pays for its own search, so each one records its usage.
+    await save_model_call(
         UsageInput(
             task_id=UUID(workflow_id.removeprefix(TASK_WORKFLOW_PREFIX)),
             model=model,
             input_tokens=response.usage.prompt_tokens,
             output_tokens=response.usage.completion_tokens,
-        )
+        ),
+        activity_key(activity.info().attempt),
     )
     return response.choices[0].message.content or ""
 
