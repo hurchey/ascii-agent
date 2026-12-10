@@ -75,7 +75,7 @@ Neon Postgres, owned by the agent service. Alembic manages migrations in `servic
 | grade | A score from me or the reviewer model |
 | profile_entry | A learned preference used by every agent |
 | model_call | Tokens and cost of one model or search call, for the spend cap |
-| waitlist_entry | An email asking for phase 2 access, and whether the owner approved or rejected it |
+| waitlist_entry | An email asking for phase 6 access, and whether the owner approved or rejected it |
 
 Grades double as the training dataset for the personal model. Edits are not stored yet.
 
@@ -103,7 +103,7 @@ Everything else runs without me.
 ## Spend limits
 
 - AI Gateway credits are prepaid on the `sincebecause-3377` Vercel account, with auto-recharge off.
-- The agent service records the cost of every model and search call, including calls in runs that fail. It checks the daily cap before every model call: $5 during phase 1, $20 from phase 3.
+- The agent service records the cost of every model and search call, including calls in runs that fail. It checks the daily cap before every model call: $5 during phase 1, $20 from phase 2.
 - Costs use the primary model's price, even when a fallback model served the call.
 - An AI Gateway budget slightly above the cap is a backstop. Gateway budgets are soft, so the service cap is the real limit.
 - A limit of 3 agents running at once is planned but not enforced yet.
@@ -111,13 +111,13 @@ Everything else runs without me.
 ## Personal model
 
 1. Profile, from phase 1: learned preferences from my approval decisions and console ratings. Discord messages, edits, and GitHub commits and reviews come later. Every agent gets the profile, whatever the model. The learner never sees agent results, because research results can quote web pages.
-2. Fine-tuned model, from phase 5: an open-weight model trained on Together AI. Supervised fine-tuning on my writing, then DPO on my approve and reject decisions. It is served from Modal and routed through AI Gateway Private Inference. It drafts in my voice and predicts which approvals I'd accept, so it only pings me when unsure.
+2. Fine-tuned model, from phase 4: an open-weight model trained on Together AI. Supervised fine-tuning on my writing, then DPO on my approve and reject decisions. It is served from Modal and routed through AI Gateway Private Inference. It drafts in my voice and predicts which approvals I'd accept, so it only pings me when unsure.
 
 Training data and model weights never go in this repo.
 
-## Phase 2: multi-user
+## Phase 6: multi-user
 
-ascii-agent becomes a product other people can use, built multi-user before goals so goals don't need a rewrite.
+ascii-agent becomes a product other people can use. It comes last, so goals, new agents, and the personal model are built for one owner first and made per-user here.
 
 - Anyone signs in with GitHub. Access is invite-only: people join a waitlist, and each signup DMs the owner on Discord with Approve and Reject buttons. A GitHub login gets in when its verified email matches an approved waitlist entry.
 - Better Auth keeps sessions in a cookie. The agent service will own the users table, and the web app will pass the signed-in user to the API behind the shared secret.

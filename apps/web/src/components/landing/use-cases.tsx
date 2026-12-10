@@ -31,7 +31,7 @@ const USE_CASES: UseCase[] = [
   },
   {
     name: "recurring chores",
-    summary: "Weekly jobs like dependency updates, on a schedule. Coming in phase 3.",
+    summary: "Weekly jobs like dependency updates, on a schedule. Coming in phase 2.",
     task: "every monday: update dependencies and open pull requests",
     scores: [],
     outcome: "planned",

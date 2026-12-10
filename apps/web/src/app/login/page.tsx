@@ -14,7 +14,7 @@ export const metadata: Metadata = {
 
 const STATUS_MESSAGE: Record<WaitlistStatus, string> = {
   pending: "is on the waitlist. You can use the console once your invite is approved.",
-  approved: "is approved. Invited users get the console in the next release.",
+  approved: "is approved. Invited users get the console in a later release.",
   rejected: "wasn't approved for the beta.",
 };
 
