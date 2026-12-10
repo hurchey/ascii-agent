@@ -110,14 +110,15 @@ Everything else runs without me.
 
 ## Personal model
 
-1. Profile, from phase 1: learned preferences from my approval decisions and console ratings. Discord messages, edits, and GitHub commits and reviews come later. Every agent gets the profile, whatever the model. The learner never sees agent results, because research results can quote web pages.
-2. Fine-tuned model, from phase 4: an open-weight model trained on Together AI. Supervised fine-tuning on my writing, then DPO on my approve and reject decisions. It is served from Modal and routed through AI Gateway Private Inference. It drafts in my voice and predicts which approvals I'd accept, so it only pings me when unsure.
+1. Profile, from phase 1: learned preferences from my approval decisions and console ratings. Discord messages, edits, and GitHub commits and reviews come later. Every agent gets the profile, whatever the model. A rating of 3 or lower needs a comment. When I rate a task, the learner sees the request, the plan, and the coder's summary on code tasks. It never sees research reports, because they can quote web pages.
+2. Reviewer calibration, from phase 1: the reviewer gets my 10 most recent ratings next to its own score on the same attempt, so its pass bar moves toward mine.
+3. Fine-tuned model, from phase 4: an open-weight model trained on Together AI. Supervised fine-tuning on my writing, then DPO on my approve and reject decisions. It is served from Modal and routed through AI Gateway Private Inference. It drafts in my voice and predicts which approvals I'd accept, so it only pings me when unsure.
 
 Training data and model weights never go in this repo.
 
 ## Phase 6: multi-user
 
-ascii-agent becomes a product other people can use. It comes last, so goals, new agents, and the personal model are built for one owner first and made per-user here.
+ascii-agent becomes a product other people can use. It comes last. Goals, new agents, and the personal model are built for one owner first, then made per-user here.
 
 - Anyone signs in with GitHub. Access is invite-only: people join a waitlist, and each signup DMs the owner on Discord with Approve and Reject buttons. A GitHub login gets in when its verified email matches an approved waitlist entry.
 - Better Auth keeps sessions in a cookie. The agent service will own the users table, and the web app will pass the signed-in user to the API behind the shared secret.
