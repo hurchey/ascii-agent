@@ -199,6 +199,22 @@ export const zWaitlistIn = z.object({
 });
 
 /**
+ * WaitlistStatus
+ */
+export const zWaitlistStatus = z.enum([
+    'pending',
+    'approved',
+    'rejected'
+]);
+
+/**
+ * WaitlistStatusOut
+ */
+export const zWaitlistStatusOut = z.object({
+    status: zWaitlistStatus.nullable()
+});
+
+/**
  * Response Health Health Get
  *
  * Successful Response
@@ -249,6 +265,15 @@ export const zJoinWaitlistWaitlistPostBody = zWaitlistIn;
  * Successful Response
  */
 export const zJoinWaitlistWaitlistPostResponse = z.record(z.string(), z.string());
+
+export const zWaitlistStatusWaitlistStatusGetQuery = z.object({
+    email: z.email()
+});
+
+/**
+ * Successful Response
+ */
+export const zWaitlistStatusWaitlistStatusGetResponse = zWaitlistStatusOut;
 
 /**
  * Response Get Profile Profile Get

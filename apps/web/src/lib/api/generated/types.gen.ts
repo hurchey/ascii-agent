@@ -292,6 +292,18 @@ export type WaitlistIn = {
     note?: string;
 };
 
+/**
+ * WaitlistStatus
+ */
+export type WaitlistStatus = 'pending' | 'approved' | 'rejected';
+
+/**
+ * WaitlistStatusOut
+ */
+export type WaitlistStatusOut = {
+    status: WaitlistStatus | null;
+};
+
 export type HealthHealthGetData = {
     body?: never;
     path?: never;
@@ -447,6 +459,36 @@ export type JoinWaitlistWaitlistPostResponses = {
 };
 
 export type JoinWaitlistWaitlistPostResponse = JoinWaitlistWaitlistPostResponses[keyof JoinWaitlistWaitlistPostResponses];
+
+export type WaitlistStatusWaitlistStatusGetData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * Email
+         */
+        email: string;
+    };
+    url: '/waitlist/status';
+};
+
+export type WaitlistStatusWaitlistStatusGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type WaitlistStatusWaitlistStatusGetError = WaitlistStatusWaitlistStatusGetErrors[keyof WaitlistStatusWaitlistStatusGetErrors];
+
+export type WaitlistStatusWaitlistStatusGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: WaitlistStatusOut;
+};
+
+export type WaitlistStatusWaitlistStatusGetResponse = WaitlistStatusWaitlistStatusGetResponses[keyof WaitlistStatusWaitlistStatusGetResponses];
 
 export type GetProfileProfileGetData = {
     body?: never;

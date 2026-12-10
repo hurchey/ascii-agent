@@ -1,7 +1,17 @@
 import "server-only";
 import { z } from "zod";
-import type { ProfileEntryOut, TaskDetail, TaskSummary } from "@/lib/api/generated";
-import { zProfileEntryOut, zTaskDetail, zTaskSummary } from "@/lib/api/generated/zod.gen";
+import type {
+  ProfileEntryOut,
+  TaskDetail,
+  TaskSummary,
+  WaitlistStatus,
+} from "@/lib/api/generated";
+import {
+  zProfileEntryOut,
+  zTaskDetail,
+  zTaskSummary,
+  zWaitlistStatusOut,
+} from "@/lib/api/generated/zod.gen";
 import { env } from "@/lib/env";
 
 async function call(path: string, init?: RequestInit): Promise<Response> {
@@ -58,6 +68,11 @@ export async function getProfile(): Promise<ProfileEntryOut[]> {
 
 export async function joinWaitlist(email: string, note: string): Promise<void> {
   await call("/waitlist", { method: "POST", body: JSON.stringify({ email, note }) });
+}
+
+export async function getWaitlistStatus(email: string): Promise<WaitlistStatus | null> {
+  const response = await call(`/waitlist/status?${new URLSearchParams({ email })}`);
+  return zWaitlistStatusOut.parse(await response.json()).status;
 }
 
 export async function agentIsHealthy(): Promise<boolean> {
