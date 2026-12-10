@@ -165,6 +165,7 @@ class ModelCall(Base):
 class WaitlistStatus(StrEnum):
     PENDING = "pending"
     APPROVED = "approved"
+    REJECTED = "rejected"
 
 
 class WaitlistEntry(Base):

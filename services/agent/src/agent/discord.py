@@ -14,6 +14,8 @@ DISCORD_API = "https://discord.com/api/v10"
 MAX_REQUEST_AGE_SECONDS = 300
 APPROVE = "approve"
 REJECT = "reject"
+ADMIT = "admit"
+DENY = "deny"
 
 
 class InteractionType(IntEnum):
@@ -80,7 +82,14 @@ def task_url(task_id: UUID) -> str:
     return f"{get_settings().console_url}/console/tasks/{task_id}"
 
 
-async def send_approval_dm(approval_id: UUID, task_id: UUID, summary: str) -> None:
+def decision_buttons(approve_id: str, reject_id: str) -> list[dict[str, object]]:
+    return [
+        {"type": 2, "style": 3, "label": "approve", "custom_id": approve_id},
+        {"type": 2, "style": 4, "label": "reject", "custom_id": reject_id},
+    ]
+
+
+async def send_owner_dm(content: str, buttons: list[dict[str, object]]) -> None:
     settings = get_settings()
     async with httpx.AsyncClient(base_url=DISCORD_API, headers=bot_headers()) as client:
         channel = await client.post(
@@ -90,35 +99,25 @@ async def send_approval_dm(approval_id: UUID, task_id: UUID, summary: str) -> No
         message = await client.post(
             f"/channels/{channel.json()['id']}/messages",
             json={
-                "content": f"**needs you**\n{summary}",
-                "components": [
-                    {
-                        "type": 1,
-                        "components": [
-                            {
-                                "type": 2,
-                                "style": 3,
-                                "label": "approve",
-                                "custom_id": f"{APPROVE}:{approval_id}",
-                            },
-                            {
-                                "type": 2,
-                                "style": 4,
-                                "label": "reject",
-                                "custom_id": f"{REJECT}:{approval_id}",
-                            },
-                            {
-                                "type": 2,
-                                "style": 5,
-                                "label": "open in console",
-                                "url": task_url(task_id),
-                            },
-                        ],
-                    }
-                ],
+                "content": content,
+                "allowed_mentions": {"parse": []},
+                "components": [{"type": 1, "components": buttons}],
             },
         )
         message.raise_for_status()
+
+
+async def send_approval_dm(approval_id: UUID, task_id: UUID, summary: str) -> None:
+    buttons = decision_buttons(f"{APPROVE}:{approval_id}", f"{REJECT}:{approval_id}")
+    buttons.append({"type": 2, "style": 5, "label": "open in console", "url": task_url(task_id)})
+    await send_owner_dm(f"**needs you**\n{summary}", buttons)
+
+
+async def send_waitlist_dm(entry_id: int, email: str, note: str) -> None:
+    await send_owner_dm(
+        f"**waitlist**\n{email}\n{note or '(no note)'}",
+        decision_buttons(f"{ADMIT}:{entry_id}", f"{DENY}:{entry_id}"),
+    )
 
 
 COMMANDS = [

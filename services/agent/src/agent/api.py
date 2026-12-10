@@ -9,7 +9,7 @@ from typing import Annotated, assert_never
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
@@ -19,11 +19,14 @@ from temporalio.service import RPCError
 from agent.config import get_settings
 from agent.db import get_sessionmaker
 from agent.discord import (
+    ADMIT,
     APPROVE,
+    DENY,
     Interaction,
     InteractionData,
     InteractionType,
     ResponseType,
+    send_waitlist_dm,
     task_url,
     verify_signature,
 )
@@ -42,6 +45,7 @@ from agent.models import (
     TaskSource,
     TaskStatus,
     WaitlistEntry,
+    WaitlistStatus,
 )
 from agent.schemas import (
     PASS_SCORE,
@@ -164,6 +168,10 @@ class FeedbackIn(BaseModel):
 class WaitlistIn(BaseModel):
     email: EmailStr
     note: Annotated[str, Field(max_length=1_000)] = ""
+
+
+class WaitlistStatusOut(BaseModel):
+    status: WaitlistStatus | None
 
 
 class ProfileEntryOut(OrmModel):
@@ -325,14 +333,28 @@ async def give_feedback(
 
 @app.post("/waitlist", dependencies=[Authorized], status_code=202)
 async def join_waitlist(body: WaitlistIn) -> dict[str, str]:
+    email = body.email.lower()
     statement = (
         insert(WaitlistEntry)
-        .values(email=body.email.lower(), note=body.note)
+        .values(email=email, note=body.note)
         .on_conflict_do_nothing(index_elements=[WaitlistEntry.email])
+        .returning(WaitlistEntry.id)
     )
     async with get_sessionmaker().begin() as session:
-        await session.execute(statement)
+        entry_id = await session.scalar(statement)
+        # The entry commits only after the DM is sent, so resubmitting retries a failed DM.
+        if entry_id is not None:
+            await send_waitlist_dm(entry_id, email, body.note)
     return {"status": "joined"}
+
+
+@app.get("/waitlist/status", dependencies=[Authorized])
+async def waitlist_status(email: EmailStr) -> WaitlistStatusOut:
+    async with get_sessionmaker()() as session:
+        status = await session.scalar(
+            select(WaitlistEntry.status).where(WaitlistEntry.email == email.lower())
+        )
+    return WaitlistStatusOut(status=status)
 
 
 @app.get("/profile", dependencies=[Authorized])
@@ -389,11 +411,27 @@ async def discord_command(client: Client, data: InteractionData) -> dict[str, ob
     return discord_message(ResponseType.CHANNEL_MESSAGE, content)
 
 
+async def decide_waitlist(entry_id: int, approved: bool) -> dict[str, object]:
+    status = WaitlistStatus.APPROVED if approved else WaitlistStatus.REJECTED
+    async with get_sessionmaker().begin() as session:
+        email = await session.scalar(
+            update(WaitlistEntry)
+            .where(WaitlistEntry.id == entry_id, WaitlistEntry.status == WaitlistStatus.PENDING)
+            .values(status=status)
+            .returning(WaitlistEntry.email)
+        )
+    if email is None:
+        return discord_message(ResponseType.UPDATE_MESSAGE, "not changed: already decided")
+    return discord_message(ResponseType.UPDATE_MESSAGE, f"{status}: {email}")
+
+
 async def discord_button(client: Client, data: InteractionData) -> dict[str, object]:
-    action, _, approval_id = (data.custom_id or "").partition(":")
+    action, _, target_id = (data.custom_id or "").partition(":")
+    if action in (ADMIT, DENY):
+        return await decide_waitlist(int(target_id), action == ADMIT)
     approved = action == APPROVE
     try:
-        await decide(client, uuid.UUID(approval_id), DecisionIn(approved=approved))
+        await decide(client, uuid.UUID(target_id), DecisionIn(approved=approved))
     except HTTPException as error:
         return discord_message(ResponseType.UPDATE_MESSAGE, f"not sent: {error.detail}")
     return discord_message(ResponseType.UPDATE_MESSAGE, "approved" if approved else "rejected")
