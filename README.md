@@ -46,7 +46,7 @@ See [docs/architecture.md](docs/architecture.md) for how the parts fit together.
 ## Roadmap
 
 - [x] Phase 0: plan the stack and agent design
-- [ ] Phase 1: first version
+- [x] Phase 1: first version
   - [x] ASCII design system: grid, panels, cursor, canvas background
   - [x] Public landing page
   - [x] Console behind GitHub login
@@ -93,7 +93,7 @@ Run the evals with `uv run python -m agent.evals`. They report how often the rev
 
 ## Status
 
-Building phase 1.
+Building phase 2.
 
 ## License
 

@@ -44,7 +44,7 @@ flowchart LR
 ### Web app
 
 - Next.js App Router, TypeScript and Tailwind, deployed on Vercel.
-- The landing page is public. The console sits behind Better Auth GitHub login, and only the account with the verified `OWNER_EMAIL` may sign in.
+- The landing page is public. The console sits behind Better Auth GitHub login. Anyone can sign in, but only the account with the verified `OWNER_EMAIL` reaches the console until per-user data lands. Everyone else sees their waitlist status.
 - The console talks only to the agent API, through server-side routes that hold the API secret. It never connects to the database.
 
 ### Agent API
@@ -75,7 +75,7 @@ Neon Postgres, owned by the agent service. Alembic manages migrations in `servic
 | grade | A score from me or the reviewer model |
 | profile_entry | A learned preference used by every agent |
 | model_call | Tokens and cost of one model or search call, for the spend cap |
-| waitlist_entry | An email waiting for phase 2 access |
+| waitlist_entry | An email asking for phase 2 access, and whether the owner approved or rejected it |
 
 Grades double as the training dataset for the personal model. Edits are not stored yet.
 
@@ -119,7 +119,8 @@ Training data and model weights never go in this repo.
 
 ascii-agent becomes a product other people can use, built multi-user before goals so goals don't need a rewrite.
 
-- Anyone signs in with GitHub. Better Auth stores users in Neon. Access is invite-only: people join a waitlist and the owner approves them.
+- Anyone signs in with GitHub. Access is invite-only: people join a waitlist, and each signup DMs the owner on Discord with Approve and Reject buttons. A GitHub login gets in when its verified email matches an approved waitlist entry.
+- Better Auth keeps sessions in a cookie. The agent service will own the users table, and the web app will pass the signed-in user to the API behind the shared secret.
 - Users bring their own AI Gateway API key, so model spend bills to their own Vercel account. Keys are encrypted at rest with a server-side key and never shown again.
 - Every task, goal, approval, grade, and profile entry belongs to one user, and the API only returns the caller's own records. Each user sets their own daily spend cap.
 - Repo access comes from an ascii-agent GitHub App that users install on the repos they choose. It replaces the personal access token.
