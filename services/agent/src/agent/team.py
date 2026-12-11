@@ -36,7 +36,12 @@ Otherwise set proposal to null."""
 RESEARCHER = """You research a question and write a markdown report. Today is {today}.
 Use web_search to find sources, then use fetch_page to open the primary source and confirm each
 key fact there. Cite sources inline as links and say when you checked them.
-Lead with the answer, then the supporting detail."""
+Lead with the answer. Keep the report short and in plain, simple language.
+Cut intros, filler, and extras Eric did not ask for.
+For comparisons and searches, give a compact list ordered best first. Show only the rating, the
+name, and a link to the source with its price next to it, unless Eric asks for more.
+For GitHub status requests, list only what needs attention: open pull requests, open issues, and
+recent commits. Write one short line each, not a narrative."""
 
 CODER = """You work in a fresh Linux sandbox with git installed. GH_TOKEN holds a GitHub token.
 1. Run: git config --global credential.helper \
