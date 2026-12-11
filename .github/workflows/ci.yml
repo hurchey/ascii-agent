@@ -20,6 +20,26 @@ jobs:
       - run: uv run pyright
       - run: uv run pytest
 
+  improve-scope:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Self-improvement only changes agent behavior
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          [[ "$HEAD_REF" == improve/* ]] || exit 0
+          outside=$(git diff --name-only "origin/$BASE_REF...HEAD" \
+            | grep -v -x -E 'services/agent/src/agent/(team|router|config)\.py' || true)
+          if [ -n "$outside" ]; then
+            echo "Self-improvement pull requests may only change team.py, router.py and config.py:"
+            echo "$outside"
+            exit 1
+          fi
+
   web:
     runs-on: ubuntu-latest
     steps:
