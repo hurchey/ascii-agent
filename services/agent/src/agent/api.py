@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from typing import Annotated, Self, assert_never
 
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 from sqlalchemy import func, select, update
@@ -22,11 +22,15 @@ from agent.db import get_sessionmaker
 from agent.discord import (
     ADMIT,
     APPROVE,
+    CANCEL,
     DENY,
+    SEND,
     Interaction,
     InteractionData,
     InteractionType,
     ResponseType,
+    post_followup,
+    say_preview,
     send_waitlist_dm,
     task_url,
     verify_signature,
@@ -526,6 +530,8 @@ async def discord_command(client: Client, data: InteractionData) -> dict[str, ob
         case "status":
             lines = [f"`{task.status}` {task.prompt[:80]}" for task in await recent_tasks(5)]
             content = "\n".join(lines) or "no tasks yet"
+        case "say":
+            return say_preview(next(o.value for o in data.options if o.name == "message"))
         case _:
             content = f"unknown command: {data.name}"
     return discord_message(ResponseType.CHANNEL_MESSAGE, content)
@@ -557,8 +563,22 @@ async def discord_button(client: Client, data: InteractionData) -> dict[str, obj
     return discord_message(ResponseType.UPDATE_MESSAGE, "approved" if approved else "rejected")
 
 
+def say_button(
+    action: str, interaction: Interaction, background: BackgroundTasks
+) -> dict[str, object]:
+    if action == CANCEL:
+        return discord_message(ResponseType.UPDATE_MESSAGE, "cancelled")
+    if interaction.message is None:
+        raise HTTPException(status_code=400, detail="Send pressed without its preview")
+    # The public post goes out after Discord gets this reply, which clears the preview's buttons.
+    background.add_task(post_followup, interaction.token, interaction.message.content)
+    return discord_message(ResponseType.UPDATE_MESSAGE, "sent")
+
+
 @app.post("/discord/interactions")
-async def discord_interactions(request: Request, client: TemporalClient) -> dict[str, object]:
+async def discord_interactions(
+    request: Request, client: TemporalClient, background: BackgroundTasks
+) -> dict[str, object]:
     body = await request.body()
     signature = request.headers.get("x-signature-ed25519", "")
     timestamp = request.headers.get("x-signature-timestamp", "")
@@ -575,6 +595,9 @@ async def discord_interactions(request: Request, client: TemporalClient) -> dict
         case InteractionType.APPLICATION_COMMAND:
             return await discord_command(client, interaction.data)
         case InteractionType.MESSAGE_COMPONENT:
+            action = interaction.data.custom_id or ""
+            if action in (SEND, CANCEL):
+                return say_button(action, interaction, background)
             return await discord_button(client, interaction.data)
         case _:
             assert_never(interaction.type)
