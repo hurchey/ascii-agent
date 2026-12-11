@@ -158,7 +158,7 @@ Everything else runs without me.
 
 ## Personal model
 
-1. Profile, from phase 1: learned preferences from my approval decisions and console ratings. Discord messages, edits, and GitHub commits and reviews come later. Every agent gets the profile, whatever the model. A rating of 3 or lower needs a comment. When I rate a task, the learner sees the request, the plan, and the coder's summary on code tasks. It never sees research reports, because they can quote web pages.
+1. Profile, from phase 1: learned preferences from my approval decisions and console ratings. Discord messages, edits, and GitHub commits and reviews come later. The fine-tune export can already read my GitHub writing. Every agent gets the profile, whatever the model. A rating of 3 or lower needs a comment. When I rate a task, the learner sees the request, the plan, and the coder's summary on code tasks. It never sees research reports, because they can quote web pages.
 2. Reviewer calibration, from phase 1: the reviewer gets my 10 most recent ratings next to its own score on the same attempt, so its pass bar moves toward mine.
 3. Fine-tuned model, from phase 4: an open-weight model trained on Together AI. Supervised fine-tuning on my writing, then DPO on my approve and reject decisions. It is served from Modal and routed through AI Gateway Private Inference. It drafts in my voice and predicts which approvals I'd accept, so it only pings me when unsure.
 
@@ -185,6 +185,19 @@ What one record yields today:
 | Pending approval, reviewer grade, event, profile entry | 0 | 0 |
 
 The console and Discord buttons send no approval notes yet, so approval notes add almost nothing for now.
+
+`export DIRECTORY --github` also adds my writing from GitHub to `sft.jsonl`. It reads every repo I own, public and private, with the token in `GH_TOKEN`. The default export does not touch GitHub.
+
+| Writing | Prompt context | Answer |
+| --- | --- | --- |
+| Commit I authored | Repo name and up to 10 changed file paths | Commit message |
+| Pull request I opened | Repo name and pull request title | Description |
+| Review comment I wrote | Repo name and file path | Comment |
+
+- It reads the 200 most recent of each per repo and stops with a message if GitHub's rate limit is hit. Nothing is written in that case.
+- It never reads diffs, patches, or file contents. Text with a code block is skipped, because suggestions quote code.
+- It skips merge commits, other people's text, bots, text under 15 characters, GitHub's default browser commit messages such as "Update README.md", and exact duplicates.
+- Coding agents commit and open pull requests as me. It skips `hurchey/ascii-agent` and `hurchey/ascii-agent-playground`, and any text with an AI `Co-authored-by:` trailer or a "Generated with" marker. Agent text without those markers still gets through.
 
 ### Training
 

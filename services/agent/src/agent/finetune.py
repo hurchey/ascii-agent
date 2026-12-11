@@ -1,20 +1,28 @@
 """Export Eric's writing and decisions as training data, and train his model on Together AI.
 
-    uv run python -m agent.finetune export DIRECTORY
+    uv run python -m agent.finetune export DIRECTORY [--github]
     uv run python -m agent.finetune train DIRECTORY
     uv run python -m agent.finetune status JOB_ID
 
 Export reads the database and writes sft.jsonl and dpo.jsonl to a directory outside the repo.
+With --github it also adds Eric's commit messages, pull request descriptions, and review comments,
+read with the token in GH_TOKEN.
 Train uploads both files, runs supervised fine-tuning, then DPO from its output. It costs money."""
 
 import argparse
 import asyncio
 import json
-from collections.abc import Iterable
+import os
+import re
+from collections import Counter
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, field
+from http import HTTPStatus
 from pathlib import Path
 from typing import Any, Literal, TypedDict, assert_never
 
 import httpx
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
@@ -32,6 +40,22 @@ JOB_FAILED = {"cancel_requested", "cancelled", "error"}
 SYSTEM = "You are Eric, the owner of ascii-agent. Write and decide as he does."
 APPROVE = "Approve."
 REJECT = "Reject."
+GITHUB_API = "https://api.github.com"
+GITHUB_OWNER = "hurchey"
+# Coding agents wrote most of the text in these repos.
+SKIPPED_REPOS = {"hurchey/ascii-agent", "hurchey/ascii-agent-playground"}
+ITEMS_PER_REPO = 200
+MAX_PATHS = 10
+MIN_LENGTH = 15
+AGENT_MARKERS = re.compile(
+    r"^co-authored-by:.*(cursor|claude|anthropic|copilot|openai|codex|chatgpt|gemini|devin|aider)"
+    r"|generated with|cursor_agent|cursor\.com/(background-agent|agents)",
+    re.IGNORECASE | re.MULTILINE,
+)
+# GitHub writes these commit messages when a file is edited or uploaded in the browser.
+GITHUB_DEFAULTS = re.compile(r"(Create|Update|Delete|Rename) \S+|Add files via upload")
+
+type Skip = Literal["merge", "not mine", "agent", "code", "trivial", "duplicate"]
 
 
 class Message(TypedDict):
@@ -51,6 +75,67 @@ class PreferencePair(TypedDict):
     input: PreferenceInput
     preferred_output: list[Message]
     non_preferred_output: list[Message]
+
+
+class GitHubUser(BaseModel):
+    login: str
+
+
+class Repo(BaseModel):
+    full_name: str
+
+
+class CommitMessage(BaseModel):
+    message: str
+
+
+class CommitParent(BaseModel):
+    sha: str
+
+
+class Commit(BaseModel):
+    sha: str
+    author: GitHubUser | None
+    commit: CommitMessage
+    parents: list[CommitParent]
+
+
+# Patches and diff hunks are never parsed, so source code cannot reach the training data.
+class ChangedFile(BaseModel):
+    filename: str
+
+
+class CommitFiles(BaseModel):
+    files: list[ChangedFile]
+
+
+class PullRequest(BaseModel):
+    user: GitHubUser | None
+    title: str
+    body: str | None
+
+
+class ReviewComment(BaseModel):
+    user: GitHubUser | None
+    path: str
+    body: str
+
+
+@dataclass
+class GitHubWriting:
+    commits: list[SftExample] = field(default_factory=list)
+    pull_requests: list[SftExample] = field(default_factory=list)
+    review_comments: list[SftExample] = field(default_factory=list)
+    skipped: Counter[Skip] = field(default_factory=Counter)
+    seen: set[str] = field(default_factory=set)
+
+    def keep(self, text: str, mine: bool) -> bool:
+        reason = skip_reason(text, mine, self.seen)
+        if reason is not None:
+            self.skipped[reason] += 1
+            return False
+        self.seen.add(text)
+        return True
 
 
 def prompt(user: str) -> list[Message]:
@@ -176,9 +261,9 @@ def write_jsonl(path: Path, rows: Iterable[SftExample] | Iterable[PreferencePair
     print(f"wrote {len(lines)} examples to {path}")
 
 
-def write_datasets(directory: Path, tasks: list[Task]) -> None:
+def write_datasets(directory: Path, tasks: list[Task], github: Sequence[SftExample] = ()) -> None:
     directory.mkdir(parents=True, exist_ok=True)
-    write_jsonl(directory / SFT_FILE, sft_examples(tasks))
+    write_jsonl(directory / SFT_FILE, [*sft_examples(tasks), *github])
     write_jsonl(directory / DPO_FILE, preference_pairs(tasks))
 
 
@@ -192,9 +277,144 @@ async def load_tasks() -> list[Task]:
         return list(tasks)
 
 
-async def export(directory: Path) -> None:
+def skip_reason(text: str, mine: bool, seen: set[str]) -> Skip | None:
+    if not mine:
+        return "not mine"
+    if AGENT_MARKERS.search(text):
+        return "agent"
+    if "```" in text:
+        return "code"
+    if len(text) < MIN_LENGTH or GITHUB_DEFAULTS.fullmatch(text):
+        return "trivial"
+    if text in seen:
+        return "duplicate"
+    return None
+
+
+def by_owner(user: GitHubUser | None) -> bool:
+    return user is not None and user.login == GITHUB_OWNER
+
+
+def commit_request(repo: str, paths: list[str]) -> str:
+    return f"Write a commit message for {repo}. Changed files:\n" + "\n".join(paths)
+
+
+def pull_request_request(repo: str, title: str) -> str:
+    return f"Write the description of your pull request to {repo} titled: {title}"
+
+
+def review_comment_request(repo: str, path: str) -> str:
+    return f"Write a review comment on {path} in a pull request to {repo}."
+
+
+def check(response: httpx.Response) -> None:
+    headers = response.headers
+    limited = headers.get("x-ratelimit-remaining") == "0" or "retry-after" in headers
+    if response.status_code in (HTTPStatus.FORBIDDEN, HTTPStatus.TOO_MANY_REQUESTS) and limited:
+        raise SystemExit("GitHub rate limit reached, so nothing was written. Try again later.")
+    response.raise_for_status()
+
+
+async def pages[M: BaseModel](
+    client: httpx.AsyncClient, url: str, model: type[M], limit: int | None
+) -> list[M]:
+    items: list[M] = []
+    next_url: str | None = url
+    while next_url is not None and (limit is None or len(items) < limit):
+        response = await client.get(next_url)
+        # GitHub answers 409 when asked for the commits of an empty repo.
+        if response.status_code == HTTPStatus.CONFLICT:
+            return []
+        check(response)
+        items.extend(model.model_validate(item) for item in response.json())
+        next_url = response.links.get("next", {}).get("url")
+    return items[:limit]
+
+
+async def changed_paths(client: httpx.AsyncClient, repo: str, sha: str) -> list[str]:
+    response = await client.get(f"/repos/{repo}/commits/{sha}")
+    check(response)
+    files = CommitFiles.model_validate(response.json()).files
+    return [file.filename for file in files[:MAX_PATHS]]
+
+
+async def collect_commits(client: httpx.AsyncClient, repo: str, writing: GitHubWriting) -> None:
+    url = f"/repos/{repo}/commits?author={GITHUB_OWNER}&per_page=100"
+    for commit in await pages(client, url, Commit, ITEMS_PER_REPO):
+        if len(commit.parents) > 1:
+            writing.skipped["merge"] += 1
+            continue
+        text = commit.commit.message.strip()
+        if writing.keep(text, by_owner(commit.author)):
+            paths = await changed_paths(client, repo, commit.sha)
+            writing.commits.append(sft(commit_request(repo, paths), text))
+
+
+async def collect_pull_requests(
+    client: httpx.AsyncClient, repo: str, writing: GitHubWriting
+) -> None:
+    url = f"/repos/{repo}/pulls?state=all&per_page=100"
+    for pull in await pages(client, url, PullRequest, ITEMS_PER_REPO):
+        text = (pull.body or "").strip()
+        if writing.keep(text, by_owner(pull.user)):
+            writing.pull_requests.append(sft(pull_request_request(repo, pull.title), text))
+
+
+async def collect_review_comments(
+    client: httpx.AsyncClient, repo: str, writing: GitHubWriting
+) -> None:
+    url = f"/repos/{repo}/pulls/comments?sort=created&direction=desc&per_page=100"
+    for comment in await pages(client, url, ReviewComment, ITEMS_PER_REPO):
+        text = comment.body.strip()
+        if writing.keep(text, by_owner(comment.user)):
+            writing.review_comments.append(sft(review_comment_request(repo, comment.path), text))
+
+
+def report(writing: GitHubWriting) -> None:
+    print(
+        f"added {len(writing.commits)} commit messages, "
+        f"{len(writing.pull_requests)} pull request descriptions, "
+        f"and {len(writing.review_comments)} review comments from GitHub"
+    )
+    skipped = ", ".join(f"{count} {reason}" for reason, count in sorted(writing.skipped.items()))
+    print(f"skipped {skipped or 'nothing'}")
+
+
+async def github_writing(client: httpx.AsyncClient) -> list[SftExample]:
+    repos = await pages(client, "/user/repos?affiliation=owner&per_page=100", Repo, None)
+    names = [repo.full_name for repo in repos if repo.full_name not in SKIPPED_REPOS]
+    print(f"reading GitHub writing from {len(names)} repos")
+    writing = GitHubWriting()
+    for name in names:
+        await collect_commits(client, name, writing)
+        await collect_pull_requests(client, name, writing)
+        await collect_review_comments(client, name, writing)
+    report(writing)
+    return [*writing.commits, *writing.pull_requests, *writing.review_comments]
+
+
+def github_client() -> httpx.AsyncClient:
+    token = os.environ.get("GH_TOKEN")
+    if not token:
+        raise SystemExit("Set GH_TOKEN to export GitHub writing: GH_TOKEN=$(gh auth token)")
+    return httpx.AsyncClient(
+        base_url=GITHUB_API,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+        },
+        timeout=60,
+    )
+
+
+async def export(directory: Path, github: bool) -> None:
     resolved = output_directory(directory)
-    write_datasets(resolved, await load_tasks())
+    writing: list[SftExample] = []
+    if github:
+        async with github_client() as client:
+            writing = await github_writing(client)
+    write_datasets(resolved, await load_tasks(), writing)
 
 
 async def get_json(client: httpx.AsyncClient, path: str) -> dict[str, Any]:
@@ -292,7 +512,9 @@ def together_client() -> httpx.AsyncClient:
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="python -m agent.finetune")
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("export").add_argument("directory", type=Path)
+    export_parser = commands.add_parser("export")
+    export_parser.add_argument("directory", type=Path)
+    export_parser.add_argument("--github", action="store_true", help="add your GitHub writing")
     commands.add_parser("train").add_argument("directory", type=Path)
     commands.add_parser("status").add_argument("job_id")
     return parser.parse_args()
@@ -302,7 +524,7 @@ async def main() -> None:
     args = parse_args()
     match args.command:
         case "export":
-            await export(args.directory)
+            await export(args.directory, args.github)
         case "train":
             async with together_client() as client:
                 await train(client, args.directory, POLL_SECONDS)
