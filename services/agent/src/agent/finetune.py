@@ -17,6 +17,7 @@ import re
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from http import HTTPStatus
 from pathlib import Path
 from typing import Any, Literal, TypedDict, assert_never
@@ -42,8 +43,8 @@ APPROVE = "Approve."
 REJECT = "Reject."
 GITHUB_API = "https://api.github.com"
 GITHUB_OWNER = "hurchey"
-# Coding agents wrote most of the text in these repos.
-SKIPPED_REPOS = {"hurchey/ascii-agent", "hurchey/ascii-agent-playground"}
+# Eric started using coding agents around this date, so later text may not be his own.
+AGENT_ERA_START = datetime(2026, 11, 15, tzinfo=UTC)
 ITEMS_PER_REPO = 200
 MAX_PATHS = 10
 MIN_LENGTH = 15
@@ -55,7 +56,7 @@ AGENT_MARKERS = re.compile(
 # GitHub writes these commit messages when a file is edited or uploaded in the browser.
 GITHUB_DEFAULTS = re.compile(r"(Create|Update|Delete|Rename) \S+|Add files via upload")
 
-type Skip = Literal["merge", "not mine", "agent", "code", "trivial", "duplicate"]
+type Skip = Literal["merge", "not mine", "agent", "agent era", "code", "trivial", "duplicate"]
 
 
 class Message(TypedDict):
@@ -83,6 +84,7 @@ class GitHubUser(BaseModel):
 
 class Repo(BaseModel):
     full_name: str
+    created_at: datetime
 
 
 class CommitMessage(BaseModel):
@@ -113,12 +115,14 @@ class PullRequest(BaseModel):
     user: GitHubUser | None
     title: str
     body: str | None
+    created_at: datetime
 
 
 class ReviewComment(BaseModel):
     user: GitHubUser | None
     path: str
     body: str
+    created_at: datetime
 
 
 @dataclass
@@ -339,7 +343,8 @@ async def changed_paths(client: httpx.AsyncClient, repo: str, sha: str) -> list[
 
 
 async def collect_commits(client: httpx.AsyncClient, repo: str, writing: GitHubWriting) -> None:
-    url = f"/repos/{repo}/commits?author={GITHUB_OWNER}&per_page=100"
+    until = AGENT_ERA_START.strftime("%Y-%m-%dT%H:%M:%SZ")
+    url = f"/repos/{repo}/commits?author={GITHUB_OWNER}&until={until}&per_page=100"
     for commit in await pages(client, url, Commit, ITEMS_PER_REPO):
         if len(commit.parents) > 1:
             writing.skipped["merge"] += 1
@@ -355,6 +360,9 @@ async def collect_pull_requests(
 ) -> None:
     url = f"/repos/{repo}/pulls?state=all&per_page=100"
     for pull in await pages(client, url, PullRequest, ITEMS_PER_REPO):
+        if pull.created_at >= AGENT_ERA_START:
+            writing.skipped["agent era"] += 1
+            continue
         text = (pull.body or "").strip()
         if writing.keep(text, by_owner(pull.user)):
             writing.pull_requests.append(sft(pull_request_request(repo, pull.title), text))
@@ -365,6 +373,9 @@ async def collect_review_comments(
 ) -> None:
     url = f"/repos/{repo}/pulls/comments?sort=created&direction=desc&per_page=100"
     for comment in await pages(client, url, ReviewComment, ITEMS_PER_REPO):
+        if comment.created_at >= AGENT_ERA_START:
+            writing.skipped["agent era"] += 1
+            continue
         text = comment.body.strip()
         if writing.keep(text, by_owner(comment.user)):
             writing.review_comments.append(sft(review_comment_request(repo, comment.path), text))
@@ -382,7 +393,7 @@ def report(writing: GitHubWriting) -> None:
 
 async def github_writing(client: httpx.AsyncClient) -> list[SftExample]:
     repos = await pages(client, "/user/repos?affiliation=owner&per_page=100", Repo, None)
-    names = [repo.full_name for repo in repos if repo.full_name not in SKIPPED_REPOS]
+    names = [repo.full_name for repo in repos if repo.created_at < AGENT_ERA_START]
     print(f"reading GitHub writing from {len(names)} repos")
     writing = GitHubWriting()
     for name in names:
