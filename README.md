@@ -113,6 +113,12 @@ uv run python -m agent.finetune status <job id>
 
 `export` reads the database and needs no Together key. `train` costs money on Together AI.
 
+Add `--github` to also export your commit messages, pull request descriptions, and review comments from repos you own:
+
+```sh
+GH_TOKEN=$(gh auth token) uv run python -m agent.finetune export ~/ascii-agent-training --github
+```
+
 `apps/web/.env.development.local` needs `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `OWNER_EMAIL`, `AGENT_API_URL`, `AGENT_API_SECRET`, `GITHUB_CLIENT_ID`, and `GITHUB_CLIENT_SECRET`.
 
 ## Status

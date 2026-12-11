@@ -161,8 +161,175 @@ def test_export_uses_a_goal_task_for_decisions_but_not_its_repeated_prompt(tmp_p
 @pytest.mark.parametrize("inside", [REPO_ROOT / "training", REPO_ROOT / "services/agent/../data"])
 async def test_export_refuses_a_directory_inside_the_repo(inside: Path) -> None:
     with pytest.raises(SystemExit, match="inside the repo"):
-        await finetune.export(inside)
+        await finetune.export(inside, github=False)
     assert not inside.exists()
+
+
+async def test_export_without_github_needs_no_token(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def load_tasks() -> list[Task]:
+        return TASKS
+
+    monkeypatch.delenv("GH_TOKEN", raising=False)
+    monkeypatch.setattr(finetune, "load_tasks", load_tasks)
+    await finetune.export(tmp_path, github=False)
+
+    sft = read_jsonl(tmp_path / "sft.jsonl")
+    assert len(sft) == 7
+    assert sft[-1]["messages"][-1]["content"] == "Do the thing."
+
+
+async def test_export_with_github_fails_clearly_without_a_token(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("GH_TOKEN", raising=False)
+    with pytest.raises(SystemExit, match="Set GH_TOKEN"):
+        await finetune.export(tmp_path / "out", github=True)
+    assert not (tmp_path / "out").exists()
+
+
+DIFF = "@@ -1 +1 @@ secret_source_code()"
+NOTES = "/repos/hurchey/notes"
+COMMIT = "Add a weekly summary to the notes page"
+PULL_BODY = "Moves the summary into its own page so the index loads faster."
+COMMENT = "Name this after what it returns, not how it works."
+
+
+def commit(sha: str, message: str, login: str = "hurchey", parents: int = 1) -> dict[str, Any]:
+    return {
+        "sha": sha,
+        "author": {"login": login},
+        "commit": {"message": message},
+        "parents": [{"sha": f"parent{n}"} for n in range(parents)],
+    }
+
+
+def pull(login: str, body: str | None) -> dict[str, Any]:
+    return {"user": {"login": login}, "title": "Add weekly summary", "body": body}
+
+
+def comment(login: str, body: str) -> dict[str, Any]:
+    return {"user": {"login": login}, "path": "src/notes.py", "body": body, "diff_hunk": DIFF}
+
+
+GITHUB: dict[str, Any] = {
+    "/user/repos": [
+        {"full_name": "hurchey/notes"},
+        {"full_name": "hurchey/empty"},
+        {"full_name": "hurchey/ascii-agent"},
+        {"full_name": "hurchey/ascii-agent-playground"},
+    ],
+    f"{NOTES}/commits": [
+        commit("c1", COMMIT),
+        commit("c2", "Merge pull request #3 from hurchey/summary", parents=2),
+        commit("c3", "wip"),
+    ],
+    f"{NOTES}/commits?page=2": [
+        commit("c4", "Split the parser\n\nCo-authored-by: Cursor Agent <cursoragent@cursor.com>"),
+        commit("c5", COMMIT),
+        commit("c6", "Someone else's long commit message", login="octocat"),
+        commit("c7", "Update README.md"),
+    ],
+    f"{NOTES}/commits/c1": {"files": [{"filename": "web/summary.ts", "patch": DIFF}]},
+    f"{NOTES}/pulls": [
+        pull("hurchey", PULL_BODY),
+        pull("hurchey", None),
+        pull("hurchey", "Splits the parser.\n\nGenerated with [Claude Code](https://claude.ai)"),
+        pull("dependabot[bot]", "Bumps httpx from 0.28.0 to 0.29.0."),
+    ],
+    f"{NOTES}/pulls/comments": [
+        comment("hurchey", COMMENT),
+        comment("hurchey", "```suggestion\nreturn summary()\n```"),
+        comment("octocat", "Looks good to me, ship it."),
+    ],
+    "/repos/hurchey/empty/pulls": [],
+    "/repos/hurchey/empty/pulls/comments": [],
+}
+
+
+def fake_github(routes: dict[str, Any]) -> tuple[httpx.AsyncClient, list[str]]:
+    paths: list[str] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        paths.append(path)
+        if path == "/repos/hurchey/empty/commits":
+            return httpx.Response(409, json={"message": "Git Repository is empty."})
+        if request.url.params.get("page") == "2":
+            return httpx.Response(200, json=routes[f"{path}?page=2"])
+        headers = {}
+        if f"{path}?page=2" in routes:
+            headers["Link"] = f'<{finetune.GITHUB_API}{path}?page=2>; rel="next"'
+        return httpx.Response(200, json=routes[path], headers=headers)
+
+    transport = httpx.MockTransport(handle)
+    return httpx.AsyncClient(base_url=finetune.GITHUB_API, transport=transport), paths
+
+
+async def test_github_export_keeps_only_erics_own_writing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    client, _ = fake_github(GITHUB)
+    async with client:
+        finetune.write_datasets(tmp_path, [], await finetune.github_writing(client))
+
+    sft = read_jsonl(tmp_path / "sft.jsonl")
+    assert [example["messages"][1:] for example in sft] == [
+        [
+            {
+                "role": "user",
+                "content": "Write a commit message for hurchey/notes. Changed files:\n"
+                "web/summary.ts",
+            },
+            {"role": "assistant", "content": COMMIT},
+        ],
+        [
+            {
+                "role": "user",
+                "content": "Write the description of your pull request to hurchey/notes "
+                "titled: Add weekly summary",
+            },
+            {"role": "assistant", "content": PULL_BODY},
+        ],
+        [
+            {
+                "role": "user",
+                "content": "Write a review comment on src/notes.py in a pull request to "
+                "hurchey/notes.",
+            },
+            {"role": "assistant", "content": COMMENT},
+        ],
+    ]
+    out = capsys.readouterr().out
+    assert "added 1 commit messages, 1 pull request descriptions, and 1 review comments" in out
+    assert "skipped 2 agent, 1 code, 1 duplicate, 1 merge, 3 not mine, 3 trivial" in out
+
+
+async def test_github_export_skips_agent_repos() -> None:
+    client, paths = fake_github(GITHUB)
+    async with client:
+        await finetune.github_writing(client)
+
+    assert not [path for path in paths if path.startswith("/repos/hurchey/ascii-agent")]
+
+
+async def test_github_export_never_writes_diffs(tmp_path: Path) -> None:
+    client, _ = fake_github(GITHUB)
+    async with client:
+        finetune.write_datasets(tmp_path, [], await finetune.github_writing(client))
+
+    assert "secret_source_code" not in (tmp_path / "sft.jsonl").read_text()
+
+
+async def test_github_export_stops_on_the_rate_limit() -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(403, headers={"x-ratelimit-remaining": "0"})
+
+    transport = httpx.MockTransport(handle)
+    async with httpx.AsyncClient(base_url=finetune.GITHUB_API, transport=transport) as client:
+        with pytest.raises(SystemExit, match="rate limit"):
+            await finetune.github_writing(client)
 
 
 def fake_together(sft_states: list[str]) -> tuple[httpx.AsyncClient, list[httpx.Request]]:
