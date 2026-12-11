@@ -17,7 +17,7 @@ Built in public.
 
 - Public landing page: an ASCII "frontier lab" home page that introduces the project.
 - Private console: a terminal UI behind GitHub login where I send tasks, watch agents work live, and browse past tasks and results.
-- Main agent: plans each task, hands it to a coder or researcher agent, and has a different model review the result.
+- Main agent: plans each task, hands it to a coder, a researcher, or a specialist agent it created, picks a cheap or strong model for the work, and has a different model review the result.
 - Discord bot: sends me approval requests with Approve and Reject buttons, and takes quick commands like `/task` and `/status`.
 - Personal model: a profile of my preferences that every agent uses, and later a fine-tuned model that writes and judges like me.
 
@@ -54,7 +54,10 @@ See [docs/architecture.md](docs/architecture.md) for how the parts fit together.
   - [x] Discord approvals and commands
   - [x] Task history with grades, and the personal profile
 - [ ] Phase 2: goals and the autonomous loop
-- [ ] Phase 3: main agent creates new agents, with evals and a model router
+- [x] Phase 3: main agent creates new agents, with evals and a model router
+  - [x] Specialist agents the planner proposes, approved on Discord or in the console
+  - [x] An eval the reviewer scores before a new agent goes live
+  - [x] A rule-based router that picks the worker model from the plan and the day's spend
 - [ ] Phase 4: fine-tune the personal model
   - [x] Export my writing and decisions as training data
   - [x] Train command for SFT then DPO on Together AI
@@ -94,7 +97,7 @@ uv run uvicorn agent.api:app --env-file .env --port 8000
 
 `TOGETHER_API_KEY` is optional. Only the fine-tuning train and status commands need it.
 
-Run the evals with `uv run python -m agent.evals`. They report how often the reviewer agrees with my ratings and run the planner on fixed cases. The planner cases call AI Gateway and cost a few cents.
+Run the evals with `uv run python -m agent.evals`. They report how often the reviewer agrees with my ratings and run the planner on fixed cases. The planner cases call AI Gateway and cost a few cents. New specialist agents get their own eval inside the task that proposes them.
 
 Fine-tune the personal model with three commands. The directory must be outside the repo.
 

@@ -16,14 +16,22 @@ from temporalio.openai_agents import TemporalWorkerEnvValue
 from temporalio.openai_agents.workflow import activity_as_tool
 
 from agent.activities import RETRY_POLICY, fetch_page, web_search
-from agent.schemas import CodeResult, Plan, ProfileUpdate, Review
+from agent.schemas import AgentSpec, CodeResult, Plan, ProfileUpdate, Review
 
 PLANNER = """You are the main agent. Read Eric's request and write a short plan.
 Choose kind "code" when the work changes files in a GitHub repo, and give the repo as owner/name.
 Code tasks may only use these repos: {repos}.
 Choose kind "research" when the answer is a written report. Set repo to null for research.
 Keep the plan proportional to the request: a simple factual question needs one or two steps.
-Never add requirements Eric did not ask for."""
+Never add requirements Eric did not ask for.
+Set difficulty to "easy" when a small, cheap model can do the work well, else "hard".
+Each kind has a built-in worker. These specialist agents build on them:
+{specialists}
+Set agent to the name of a specialist whose kind and purpose fit the task, else null.
+Set proposal only when no worker fits well and similar tasks are likely to come back.
+Give it a short name, a one-sentence purpose, instructions that add to the built-in worker for
+this kind, and three sample requests to evaluate it. Eric approves every new agent.
+Otherwise set proposal to null."""
 
 RESEARCHER = """You research a question and write a markdown report. Today is {today}.
 Use web_search to find sources, then use fetch_page to open the primary source and confirm each
@@ -103,12 +111,22 @@ def cap_shell_output(tools: ShellToolSet) -> None:
         tools.write_stdin = CappedWriteStdinTool(session=tools.write_stdin.session)
 
 
-def planner(model: str, fallback: str, profile: list[str], repos: list[str]) -> Agent:
+def specialist_list(specialists: list[AgentSpec]) -> str:
+    lines = [f"- {spec.name} ({spec.kind}): {spec.purpose}" for spec in specialists]
+    return "\n".join(lines) or "none yet"
+
+
+def planner(
+    model: str, fallback: str, profile: list[str], repos: list[str], specialists: list[AgentSpec]
+) -> Agent:
+    instructions = PLANNER.format(
+        repos=", ".join(repos) or "none", specialists=specialist_list(specialists)
+    )
     return Agent(
         name="planner",
         model=model,
         model_settings=gateway_fallback(fallback),
-        instructions=with_profile(PLANNER.format(repos=", ".join(repos) or "none"), profile),
+        instructions=with_profile(instructions, profile),
         output_type=Plan,
     )
 

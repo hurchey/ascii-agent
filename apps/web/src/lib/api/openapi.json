@@ -283,6 +283,28 @@
         }
       }
     },
+    "/agents": {
+      "get": {
+        "summary": "List Agents",
+        "operationId": "list_agents_agents_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AgentDefinitionOut"
+                  },
+                  "type": "array",
+                  "title": "Response List Agents Agents Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/tasks/{task_id}/events": {
       "get": {
         "summary": "Stream Events",
@@ -408,6 +430,76 @@
   },
   "components": {
     "schemas": {
+      "AgentDefinitionOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "purpose": {
+            "type": "string",
+            "title": "Purpose"
+          },
+          "instructions": {
+            "type": "string",
+            "title": "Instructions"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/TaskKind"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "status": {
+            "$ref": "#/components/schemas/AgentStatus"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "purpose",
+          "instructions",
+          "kind",
+          "model",
+          "status",
+          "task_id",
+          "created_at"
+        ],
+        "title": "AgentDefinitionOut"
+      },
+      "AgentStatus": {
+        "type": "string",
+        "enum": [
+          "proposed",
+          "active",
+          "retired"
+        ],
+        "title": "AgentStatus"
+      },
       "ApprovalOut": {
         "properties": {
           "id": {
@@ -735,6 +827,17 @@
             "type": "integer",
             "title": "Attempts"
           },
+          "worker_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Worker Model"
+          },
           "events": {
             "items": {
               "$ref": "#/components/schemas/EventOut"
@@ -769,6 +872,7 @@
           "plan",
           "result",
           "attempts",
+          "worker_model",
           "events",
           "approvals",
           "grades"

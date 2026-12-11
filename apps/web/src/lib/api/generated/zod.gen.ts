@@ -3,6 +3,15 @@
 import * as z from 'zod';
 
 /**
+ * AgentStatus
+ */
+export const zAgentStatus = z.enum([
+    'proposed',
+    'active',
+    'retired'
+]);
+
+/**
  * ApprovalReason
  */
 export const zApprovalReason = z.enum([
@@ -116,6 +125,21 @@ export const zProfileEntryOut = z.object({
 export const zTaskKind = z.enum(['code', 'research']);
 
 /**
+ * AgentDefinitionOut
+ */
+export const zAgentDefinitionOut = z.object({
+    id: z.uuid(),
+    name: z.string(),
+    purpose: z.string(),
+    instructions: z.string(),
+    kind: zTaskKind,
+    model: z.string(),
+    status: zAgentStatus,
+    task_id: z.uuid().nullable(),
+    created_at: z.iso.datetime()
+});
+
+/**
  * TaskSource
  */
 export const zTaskSource = z.enum(['console', 'discord']);
@@ -155,6 +179,7 @@ export const zTaskDetail = z.object({
     plan: z.string().nullable(),
     result: z.string().nullable(),
     attempts: z.int(),
+    worker_model: z.string().nullable(),
     events: z.array(zEventOut),
     approvals: z.array(zApprovalOut),
     grades: z.array(zGradeOut)
@@ -281,6 +306,13 @@ export const zWaitlistStatusWaitlistStatusGetResponse = zWaitlistStatusOut;
  * Successful Response
  */
 export const zGetProfileProfileGetResponse = z.array(zProfileEntryOut);
+
+/**
+ * Response List Agents Agents Get
+ *
+ * Successful Response
+ */
+export const zListAgentsAgentsGetResponse = z.array(zAgentDefinitionOut);
 
 export const zStreamEventsTasksTaskIdEventsGetPath = z.object({
     task_id: z.uuid()
