@@ -10,6 +10,7 @@ from bs4 import BeautifulSoup
 from openai import AsyncOpenAI
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import Insert, insert
+from sqlalchemy.orm import aliased
 from temporalio import activity
 from temporalio.common import RetryPolicy
 from temporalio.exceptions import ApplicationError
@@ -23,6 +24,7 @@ from agent.models import (
     Goal,
     GoalStatus,
     Grade,
+    Grader,
     ModelCall,
     ProfileEntry,
     Task,
@@ -37,6 +39,7 @@ from agent.schemas import (
     EventInput,
     GoalTaskInput,
     GradeInput,
+    HumanRating,
     ProfileEntriesInput,
     PullRequestInput,
     TaskSnapshot,
@@ -52,6 +55,8 @@ PAGE_TEXT_LIMIT = 20_000
 MAX_PAGE_BYTES = 2_000_000
 MAX_REDIRECTS = 5
 RETRY_POLICY = RetryPolicy(maximum_attempts=5)
+RATING_EXAMPLES = 10
+RATING_TEXT_LIMIT = 500
 
 
 @cache
@@ -192,6 +197,31 @@ async def save_profile_entries(request: ProfileEntriesInput) -> None:
             ]
         )
     )
+
+
+@activity.defn
+async def load_human_ratings() -> list[HumanRating]:
+    reviewer = aliased(Grade)
+    human = aliased(Grade)
+    statement = (
+        select(Task.prompt, reviewer.score, human.score, human.feedback)
+        .join(human, human.task_id == Task.id)
+        .join(reviewer, (reviewer.task_id == human.task_id) & (reviewer.attempt == human.attempt))
+        .where(human.grader == Grader.HUMAN, reviewer.grader == Grader.REVIEWER)
+        .order_by(human.id.desc())
+        .limit(RATING_EXAMPLES)
+    )
+    async with get_sessionmaker()() as session:
+        rows = (await session.execute(statement)).all()
+    return [
+        HumanRating(
+            prompt=prompt[:RATING_TEXT_LIMIT],
+            reviewer_score=reviewer_score,
+            human_score=human_score,
+            feedback=feedback[:RATING_TEXT_LIMIT],
+        )
+        for prompt, reviewer_score, human_score, feedback in rows
+    ]
 
 
 @activity.defn
@@ -391,6 +421,7 @@ ACTIVITIES = [
     add_event,
     load_profile,
     save_profile_entries,
+    load_human_ratings,
     spend_today,
     record_usage,
     save_grade,

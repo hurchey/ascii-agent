@@ -16,7 +16,7 @@ from temporalio.openai_agents import TemporalWorkerEnvValue
 from temporalio.openai_agents.workflow import activity_as_tool
 
 from agent.activities import RETRY_POLICY, fetch_page, web_search
-from agent.schemas import AgentSpec, CodeResult, Plan, ProfileUpdate, Review
+from agent.schemas import AgentSpec, CodeResult, HumanRating, Plan, ProfileUpdate, Review
 
 PLANNER = """You are the main agent. Read Eric's request and write a short plan.
 Choose kind "code" when the work changes files in a GitHub repo, and give the repo as owner/name.
@@ -59,6 +59,8 @@ Give concrete feedback the worker can act on, including small fixes for passing 
 LEARNER = """You keep Eric's preference profile. From the material, extract lasting preferences
 about how Eric writes, decides, and wants work done. Keep only preferences that apply beyond this
 one task. Write each as one short imperative sentence. Skip anything already in the profile.
+A rating of 4 or 5 means the plan and work suit Eric, and 3 or lower means they missed. Use the
+rating with his comment and the plan to tell what he wants more or less of.
 Return an empty list when there is nothing new."""
 
 # Shell output goes into the model input, which Temporal stores in history with a 2 MB limit.
@@ -70,6 +72,18 @@ def with_profile(instructions: str, profile: list[str]) -> str:
         return instructions
     preferences = "\n".join(f"- {entry}" for entry in profile)
     return f"{instructions}\n\nEric's preferences:\n{preferences}"
+
+
+def with_ratings(instructions: str, ratings: list[HumanRating]) -> str:
+    if not ratings:
+        return instructions
+    examples = "\n".join(
+        f"- Request: {rating.prompt!r}. The reviewer gave {rating.reviewer_score}/5, "
+        f"Eric gave {rating.human_score}/5"
+        + (f" and said: {rating.feedback!r}" if rating.feedback else "")
+        for rating in ratings
+    )
+    return f"{instructions}\n\nScore the way Eric does. His recent ratings:\n{examples}"
 
 
 def gateway_fallback(model: str) -> ModelSettings:
@@ -176,11 +190,11 @@ def learner(model: str, profile: list[str]) -> Agent:
     )
 
 
-def reviewer(model: str, fallback: str, profile: list[str]) -> Agent:
+def reviewer(model: str, fallback: str, profile: list[str], ratings: list[HumanRating]) -> Agent:
     return Agent(
         name="reviewer",
         model=model,
         model_settings=gateway_fallback(fallback),
-        instructions=with_profile(REVIEWER, profile),
+        instructions=with_profile(with_ratings(REVIEWER, ratings), profile),
         output_type=Review,
     )
