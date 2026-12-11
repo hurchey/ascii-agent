@@ -18,6 +18,8 @@ def worker_model(route: RouteInput, cheap: str, strong: str) -> str:
             return strong
         case TaskKind.RESEARCH:
             return cheap if route.difficulty == Difficulty.EASY else strong
+        case TaskKind.MESSAGE:
+            return cheap
         case _:
             assert_never(route.kind)
 

@@ -360,6 +360,11 @@ async def notify_approval(notice: ApprovalNotice) -> None:
 
 
 @activity.defn
+async def send_message(content: str) -> None:
+    await discord.send_owner_dm(content, [])
+
+
+@activity.defn
 async def resolve_approval(decision: Decision) -> None:
     async with get_sessionmaker().begin() as session:
         approval = await session.get_one(Approval, decision.approval_id)
@@ -495,6 +500,7 @@ ACTIVITIES = [
     save_grade,
     create_approval,
     notify_approval,
+    send_message,
     resolve_approval,
     web_search,
     fetch_page,

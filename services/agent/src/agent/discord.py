@@ -101,7 +101,8 @@ async def send_owner_dm(content: str, buttons: list[dict[str, object]]) -> None:
             json={
                 "content": content,
                 "allowed_mentions": {"parse": []},
-                "components": [{"type": 1, "components": buttons}],
+                # Discord rejects an action row with no buttons in it.
+                "components": [{"type": 1, "components": buttons}] if buttons else [],
             },
         )
         message.raise_for_status()

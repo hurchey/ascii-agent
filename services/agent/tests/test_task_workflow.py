@@ -78,6 +78,7 @@ class FakeActivities:
         self.active: list[AgentSpec] = []
         self.proposed: list[AgentDefinitionInput] = []
         self.statuses: list[AgentStatusInput] = []
+        self.sent: list[str] = []
 
     @activity.defn(name="create_goal_task")
     async def create_goal_task(self, request: GoalTaskInput) -> WorkflowInput | None:
@@ -134,6 +135,10 @@ class FakeActivities:
     async def notify_approval(self, notice: ApprovalNotice) -> None:
         pass
 
+    @activity.defn(name="send_message")
+    async def send_message(self, content: str) -> None:
+        self.sent.append(content)
+
     @activity.defn(name="resolve_approval")
     async def resolve_approval(self, decision: Decision) -> None:
         pass
@@ -172,6 +177,7 @@ class FakeActivities:
             self.save_grade,
             self.create_approval,
             self.notify_approval,
+            self.send_message,
             self.resolve_approval,
             self.web_search,
             self.list_active_agents,
@@ -323,6 +329,33 @@ async def test_code_task_on_a_repo_outside_the_allowed_list_fails(
     errors = [event.message for event in fakes.events if event.kind == EventKind.ERROR]
     assert errors == ["eric/other is not in ALLOWED_REPOS"]
     assert fakes.updates[-1].status == TaskStatus.FAILED
+
+
+async def test_message_task_sends_only_the_draft_that_passes_review(
+    temporal: WorkflowEnvironment,
+) -> None:
+    fakes = FakeActivities(spent=0)
+    plan = Plan(
+        kind=TaskKind.MESSAGE,
+        repo=None,
+        summary="Send it",
+        steps=["send"],
+        difficulty=Difficulty.EASY,
+    )
+    model = TestModel.returning_responses(
+        [
+            plan_response(plan),
+            ResponseBuilders.output_message("Morning."),
+            review_response(2),
+            ResponseBuilders.output_message("Good Morning! Stay Locked in!"),
+            review_response(5),
+        ]
+    )
+    async with start(temporal, fakes, model) as handle:
+        await handle.result()
+
+    assert fakes.sent == ["Good Morning! Stay Locked in!"]
+    assert fakes.updates[-1].status == TaskStatus.DONE
 
 
 async def decide_first_approval(
