@@ -116,6 +116,34 @@ Everything else runs without me.
 
 Training data and model weights never go in this repo.
 
+### Training data
+
+`uv run python -m agent.finetune export DIRECTORY` reads the database and writes two JSONL files in Together's formats. It refuses a directory inside the repo. The files live only in that directory on my machine and in my Together account.
+
+- `sft.jsonl` holds chat examples where the assistant turn is my own writing: every task prompt, my feedback on rated tasks, and my notes on approval decisions.
+- `dpo.jsonl` holds preference pairs. Each decided approval gives one pair: my decision is preferred and the opposite is not. Rated tasks of the same kind are paired too: the prompt of a task I passed is preferred over the prompt of one I failed.
+
+The export reads only task prompts and kinds, my own grades, and approvals. It never reads task results, plans, events, reviewer feedback, or profile entries. Results can quote web pages, and reviewer feedback and profile entries are model-written.
+
+What one record yields today:
+
+| Record | SFT examples | DPO pairs |
+| --- | --- | --- |
+| Task | 1 | 0 |
+| My rating with feedback | 1 | 0 |
+| My rating without feedback | 0 | 0 |
+| Pair of my ratings, one pass and one fail, on the same kind of task | 0 | 1 |
+| Decided approval | 1 if it has a note | 1 |
+| Pending approval, reviewer grade, event, profile entry | 0 | 0 |
+
+The console and Discord buttons send no approval notes yet, so approval notes add almost nothing for now.
+
+### Training
+
+`uv run python -m agent.finetune train DIRECTORY` needs `TOGETHER_API_KEY`. It uploads both files and waits for Together to validate them. It then runs a LoRA supervised fine-tune of `meta-llama/Meta-Llama-3.1-8B-Instruct-Reference` and waits for it to finish. Last, it starts a DPO job from the SFT job's final checkpoint. Nothing trains if either file fails validation, and DPO never starts if SFT fails. `uv run python -m agent.finetune status JOB_ID` shows a job's status and output model name.
+
+Next, once a model is trained: serve it from Modal, route it through AI Gateway Private Inference, and use it to draft in my voice and to predict approvals.
+
 ## Phase 6: multi-user
 
 ascii-agent becomes a product other people can use. It comes last. Goals, new agents, and the personal model are built for one owner first, then made per-user here.

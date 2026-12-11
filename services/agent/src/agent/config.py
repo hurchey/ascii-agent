@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     reviewer_model: str = "openai/gpt-6.2-sol"
     search_model: str = "perplexity/sonar"
     cheap_model: str = "openai/gpt-6-luna"
+    together_api_key: SecretStr | None = None
 
 
 @cache
