@@ -2,7 +2,7 @@ import asyncio
 import json
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID, uuid4
 
 import pytest
@@ -33,8 +33,11 @@ from agent.schemas import (
     AgentProposal,
     AgentSpec,
     AgentStatusInput,
+    AlternativeInput,
     ApprovalInput,
     ApprovalNotice,
+    ComparisonInput,
+    ComparisonTask,
     Decision,
     Difficulty,
     EventInput,
@@ -50,10 +53,17 @@ from agent.schemas import (
     TeamModels,
     UsageInput,
     WorkflowInput,
+    comparison_workflow_id,
     goal_schedule_id,
     task_workflow_id,
 )
-from agent.workflows import GoalWorkflow, ImproveWorkflow, LearnWorkflow, TaskWorkflow
+from agent.workflows import (
+    ComparisonWorkflow,
+    GoalWorkflow,
+    ImproveWorkflow,
+    LearnWorkflow,
+    TaskWorkflow,
+)
 
 TASK_QUEUE = "test"
 MODELS = TeamModels(
@@ -79,6 +89,8 @@ class FakeActivities:
         self.proposed: list[AgentDefinitionInput] = []
         self.statuses: list[AgentStatusInput] = []
         self.sent: list[str] = []
+        self.alternatives: list[AlternativeInput] = []
+        self.failed_comparisons: list[UUID] = []
 
     @activity.defn(name="create_goal_task")
     async def create_goal_task(self, request: GoalTaskInput) -> WorkflowInput | None:
@@ -163,6 +175,14 @@ class FakeActivities:
     async def set_agent_status(self, request: AgentStatusInput) -> None:
         self.statuses.append(request)
 
+    @activity.defn(name="save_alternative")
+    async def save_alternative(self, request: AlternativeInput) -> None:
+        self.alternatives.append(request)
+
+    @activity.defn(name="fail_comparison")
+    async def fail_comparison(self, comparison_id: UUID) -> None:
+        self.failed_comparisons.append(comparison_id)
+
     def all(self) -> list[Callable[..., Any]]:
         return [
             self.create_goal_task,
@@ -184,6 +204,8 @@ class FakeActivities:
             self.choose_worker_model,
             self.propose_agent,
             self.set_agent_status,
+            self.save_alternative,
+            self.fail_comparison,
         ]
 
 
@@ -545,3 +567,84 @@ async def test_weekly_improvement_starts_nothing_without_low_ratings(
 
     assert fakes.improvement_tasks == []
     assert fakes.updates == []
+
+
+def comparison_input(kind: Literal[TaskKind.RESEARCH, TaskKind.MESSAGE]) -> ComparisonInput:
+    return ComparisonInput(
+        comparison_id=uuid4(),
+        task=ComparisonTask(
+            id=uuid4(),
+            kind=kind,
+            prompt="What is Temporal?",
+            plan="Look it up\n1. search",
+            worker_model="cheap-model",
+        ),
+        models=MODELS,
+        daily_spend_cap_usd=5.0,
+    )
+
+
+async def run_comparison(
+    temporal: WorkflowEnvironment, fakes: FakeActivities, model: TestModel, input: ComparisonInput
+) -> None:
+    async with AgentEnvironment(model=model) as agents:
+        client = agents.applied_on_client(temporal.client)
+        async with Worker(
+            client,
+            task_queue=TASK_QUEUE,
+            workflows=[ComparisonWorkflow],
+            activities=fakes.all(),
+        ):
+            await client.execute_workflow(
+                ComparisonWorkflow.run,
+                input,
+                id=comparison_workflow_id(input.task.id, input.comparison_id),
+                task_queue=TASK_QUEUE,
+            )
+
+
+async def test_comparison_saves_the_alternative_and_bills_the_task(
+    temporal: WorkflowEnvironment,
+) -> None:
+    fakes = FakeActivities(spent=0)
+    input = comparison_input(TaskKind.RESEARCH)
+    model = TestModel.returning_responses(research_work()[:2])
+    await run_comparison(temporal, fakes, model, input)
+
+    assert fakes.alternatives == [
+        AlternativeInput(
+            comparison_id=input.comparison_id, alternative="Temporal runs durable workflows."
+        )
+    ]
+    assert [(usage.task_id, usage.model) for usage in fakes.usage] == [
+        (input.task.id, "cheap-model"),
+        (input.task.id, "cheap-model"),
+    ]
+    assert fakes.updates == []
+    assert fakes.events == []
+
+
+async def test_message_comparison_never_sends_the_alternative(
+    temporal: WorkflowEnvironment,
+) -> None:
+    fakes = FakeActivities(spent=0)
+    input = comparison_input(TaskKind.MESSAGE)
+    model = TestModel.returning_responses([ResponseBuilders.output_message("Morning!")])
+    await run_comparison(temporal, fakes, model, input)
+
+    assert [request.alternative for request in fakes.alternatives] == ["Morning!"]
+    assert fakes.sent == []
+
+
+async def test_comparison_over_the_spend_cap_fails_without_asking(
+    temporal: WorkflowEnvironment,
+) -> None:
+    fakes = FakeActivities(spent=6)
+    input = comparison_input(TaskKind.RESEARCH)
+    with pytest.raises(WorkflowFailureError):
+        await run_comparison(temporal, fakes, research_model(), input)
+
+    assert fakes.usage == []
+    assert fakes.approvals == []
+    assert fakes.alternatives == []
+    assert fakes.failed_comparisons == [input.comparison_id]

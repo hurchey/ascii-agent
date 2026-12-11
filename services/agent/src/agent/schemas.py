@@ -1,5 +1,5 @@
 from enum import StrEnum
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -20,6 +20,15 @@ TASK_WORKFLOW_PREFIX = "task-"
 
 def task_workflow_id(task_id: UUID) -> str:
     return f"{TASK_WORKFLOW_PREFIX}{task_id}"
+
+
+# web_search bills the task named in its workflow id, so comparisons keep the task's id first.
+def comparison_workflow_id(task_id: UUID, comparison_id: UUID) -> str:
+    return f"{task_workflow_id(task_id)}/comparison-{comparison_id}"
+
+
+def workflow_task_id(workflow_id: str) -> UUID:
+    return UUID(workflow_id.removeprefix(TASK_WORKFLOW_PREFIX).partition("/")[0])
 
 
 class Difficulty(StrEnum):
@@ -217,3 +226,25 @@ class RouteInput(BaseModel):
     difficulty: Difficulty
     spent_usd: float
     cap_usd: float
+
+
+class ComparisonTask(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    kind: Literal[TaskKind.RESEARCH, TaskKind.MESSAGE]
+    prompt: str
+    plan: str
+    worker_model: str | None
+
+
+class ComparisonInput(BaseModel):
+    comparison_id: UUID
+    task: ComparisonTask
+    models: TeamModels
+    daily_spend_cap_usd: float
+
+
+class AlternativeInput(BaseModel):
+    comparison_id: UUID
+    alternative: str
