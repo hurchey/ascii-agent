@@ -32,6 +32,7 @@ from agent.discord import (
     verify_signature,
 )
 from agent.goals import change_schedule, schedule_goal
+from agent.improve import schedule_improvement
 from agent.models import (
     AgentDefinition,
     AgentStatus,
@@ -72,6 +73,7 @@ REVIEW_LIMIT = 50
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     client = await connect(settings)
+    await schedule_improvement(client, settings.task_queue)
     worker = build_worker(client, settings)
     app.state.temporal = client
     worker_task = asyncio.create_task(worker.run())

@@ -19,6 +19,7 @@ from temporalio.worker import Worker
 
 from agent import router
 from agent.goals import change_schedule, schedule_goal
+from agent.improve import IMPROVE_SCHEDULE_ID, schedule_improvement
 from agent.models import (
     AgentStatus,
     ApprovalReason,
@@ -52,7 +53,7 @@ from agent.schemas import (
     goal_schedule_id,
     task_workflow_id,
 )
-from agent.workflows import GoalWorkflow, LearnWorkflow, TaskWorkflow
+from agent.workflows import GoalWorkflow, ImproveWorkflow, LearnWorkflow, TaskWorkflow
 
 TASK_QUEUE = "test"
 MODELS = TeamModels(
@@ -68,6 +69,8 @@ class FakeActivities:
         self.spent = spent
         self.goal_active = True
         self.goal_tasks: list[GoalTaskInput] = []
+        self.low_ratings = False
+        self.improvement_tasks: list[UUID] = []
         self.usage: list[UsageInput] = []
         self.events: list[EventInput] = []
         self.updates: list[TaskUpdate] = []
@@ -82,6 +85,13 @@ class FakeActivities:
             return None
         self.goal_tasks.append(request)
         return WorkflowInput(task_id=request.task_id, models=MODELS, daily_spend_cap_usd=5.0)
+
+    @activity.defn(name="create_improvement_task")
+    async def create_improvement_task(self, task_id: UUID) -> WorkflowInput | None:
+        if not self.low_ratings:
+            return None
+        self.improvement_tasks.append(task_id)
+        return WorkflowInput(task_id=task_id, models=MODELS, daily_spend_cap_usd=5.0)
 
     @activity.defn(name="get_task")
     async def get_task(self, task_id: UUID) -> TaskSnapshot:
@@ -151,6 +161,7 @@ class FakeActivities:
     def all(self) -> list[Callable[..., Any]]:
         return [
             self.create_goal_task,
+            self.create_improvement_task,
             self.get_task,
             self.load_profile,
             self.load_human_ratings,
@@ -458,4 +469,46 @@ async def test_paused_goal_tick_starts_no_task(temporal: WorkflowEnvironment) ->
     await tick_goal(temporal, fakes, paused=True)
 
     assert fakes.goal_tasks == []
+    assert fakes.updates == []
+
+
+async def run_improvement(temporal: WorkflowEnvironment, fakes: FakeActivities) -> None:
+    async with AgentEnvironment(model=research_model()) as agents:
+        client = agents.applied_on_client(temporal.client)
+        async with Worker(
+            client,
+            task_queue=TASK_QUEUE,
+            workflows=[TaskWorkflow, LearnWorkflow, ImproveWorkflow],
+            activities=fakes.all(),
+        ):
+            await schedule_improvement(client, TASK_QUEUE)
+            await schedule_improvement(client, TASK_QUEUE)
+            schedule = client.get_schedule_handle(IMPROVE_SCHEDULE_ID)
+            await schedule.trigger()
+            while not (actions := (await schedule.describe()).info.recent_actions):
+                await asyncio.sleep(0.05)
+            tick = actions[0].action
+            assert isinstance(tick, ScheduleActionExecutionStartWorkflow)
+            await client.get_workflow_handle(tick.workflow_id).result()
+
+
+async def test_weekly_improvement_runs_a_task_when_there_are_low_ratings(
+    temporal: WorkflowEnvironment,
+) -> None:
+    fakes = FakeActivities(spent=0)
+    fakes.low_ratings = True
+    await run_improvement(temporal, fakes)
+
+    [task_id] = fakes.improvement_tasks
+    assert {update.task_id for update in fakes.updates} == {task_id}
+    assert fakes.updates[-1].status == TaskStatus.DONE
+
+
+async def test_weekly_improvement_starts_nothing_without_low_ratings(
+    temporal: WorkflowEnvironment,
+) -> None:
+    fakes = FakeActivities(spent=0)
+    await run_improvement(temporal, fakes)
+
+    assert fakes.improvement_tasks == []
     assert fakes.updates == []
