@@ -62,6 +62,11 @@ with workflow.unsafe.imports_passed_through():
     )
 
 MAX_ATTEMPTS = 3
+# Messages are sent only after review passes, so the reviewer must not ask for proof of sending.
+MESSAGE_WORK_LABEL = (
+    "Work (the exact message text. The system DMs it to Eric on Discord as soon as this review "
+    "passes, so judge only the text)"
+)
 ACTIVITY_TIMEOUT = timedelta(minutes=2)
 SANDBOX_TIMEOUT = timedelta(minutes=30)
 REVIEW_DIFF_LIMIT = 60_000
@@ -262,7 +267,7 @@ class TaskWorkflow:
                 attempts += 1
                 await self._update(status=TaskStatus.RUNNING, attempts=attempts)
                 work, pr_url = await self._work(prompt, plan, plan_text, feedback, pr_url)
-                review = await self._review(prompt, plan_text, work, attempts)
+                review = await self._review(prompt, plan_text, work, attempts, plan.kind)
                 if review.passed:
                     if plan.kind == TaskKind.MESSAGE:
                         await run_activity(activities.send_message, work)
@@ -454,8 +459,11 @@ class TaskWorkflow:
         await self._event(EventKind.REVIEW, f"eval of {spec.name} {verdict}: {scores}")
         return passed
 
-    async def _review(self, prompt: str, plan_text: str, work: str, attempt: int) -> Review:
+    async def _review(
+        self, prompt: str, plan_text: str, work: str, attempt: int, kind: TaskKind
+    ) -> Review:
         await self._update(status=TaskStatus.REVIEWING)
+        work_label = MESSAGE_WORK_LABEL if kind == TaskKind.MESSAGE else "Work"
         models = self._input.models
         if self._outside_scope:
             review = Review(
@@ -466,7 +474,7 @@ class TaskWorkflow:
         else:
             review = await self._run_agent(
                 team.reviewer(models.reviewer, models.worker, self._profile, self._ratings),
-                f"Request:\n{prompt}\n\nPlan:\n{plan_text}\n\nWork:\n{work}",
+                f"Request:\n{prompt}\n\nPlan:\n{plan_text}\n\n{work_label}:\n{work}",
                 Review,
             )
         await run_activity(
