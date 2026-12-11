@@ -1,12 +1,14 @@
 import "server-only";
 import { z } from "zod";
 import type {
+  AgentDefinitionOut,
   ProfileEntryOut,
   TaskDetail,
   TaskSummary,
   WaitlistStatus,
 } from "@/lib/api/generated";
 import {
+  zAgentDefinitionOut,
   zProfileEntryOut,
   zTaskDetail,
   zTaskSummary,
@@ -64,6 +66,11 @@ export async function giveFeedback(taskId: string, score: number, feedback: stri
 export async function getProfile(): Promise<ProfileEntryOut[]> {
   const response = await call("/profile");
   return z.array(zProfileEntryOut).parse(await response.json());
+}
+
+export async function listAgents(): Promise<AgentDefinitionOut[]> {
+  const response = await call("/agents");
+  return z.array(zAgentDefinitionOut).parse(await response.json());
 }
 
 export async function joinWaitlist(email: string, note: string): Promise<void> {

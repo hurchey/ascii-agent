@@ -5,6 +5,47 @@ export type ClientOptions = {
 };
 
 /**
+ * AgentDefinitionOut
+ */
+export type AgentDefinitionOut = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Purpose
+     */
+    purpose: string;
+    /**
+     * Instructions
+     */
+    instructions: string;
+    kind: TaskKind;
+    /**
+     * Model
+     */
+    model: string;
+    status: AgentStatus;
+    /**
+     * Task Id
+     */
+    task_id: string | null;
+    /**
+     * Created At
+     */
+    created_at: string;
+};
+
+/**
+ * AgentStatus
+ */
+export type AgentStatus = 'proposed' | 'active' | 'retired';
+
+/**
  * ApprovalOut
  */
 export type ApprovalOut = {
@@ -197,6 +238,10 @@ export type TaskDetail = {
      * Attempts
      */
     attempts: number;
+    /**
+     * Worker Model
+     */
+    worker_model: string | null;
     /**
      * Events
      */
@@ -507,6 +552,24 @@ export type GetProfileProfileGetResponses = {
 };
 
 export type GetProfileProfileGetResponse = GetProfileProfileGetResponses[keyof GetProfileProfileGetResponses];
+
+export type ListAgentsAgentsGetData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/agents';
+};
+
+export type ListAgentsAgentsGetResponses = {
+    /**
+     * Response List Agents Agents Get
+     *
+     * Successful Response
+     */
+    200: Array<AgentDefinitionOut>;
+};
+
+export type ListAgentsAgentsGetResponse = ListAgentsAgentsGetResponses[keyof ListAgentsAgentsGetResponses];
 
 export type StreamEventsTasksTaskIdEventsGetData = {
     body?: never;

@@ -45,6 +45,7 @@ async function TaskView({ params }: Pick<PageProps<"/console/tasks/[id]">, "para
             {" "}
             {task.kind ?? "unplanned"} · attempt {task.attempts}
             {task.repo && ` · ${task.repo}`}
+            {task.worker_model && ` · ${task.worker_model}`}
           </span>
         </p>
         {task.pr_url && <TextLink href={task.pr_url}>{task.pr_url}</TextLink>}
