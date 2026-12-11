@@ -122,6 +122,19 @@ Without a specialist, the router picks the worker model from two candidates in c
 - A new specialist keeps the model the router chose for the task that proposed it.
 - The chosen model is saved on the task and shown on its page. Each agent keeps its AI Gateway fallback model.
 
+## Self-improvement
+
+Every Monday at 9am Pacific, the agent tries to change its own behavior based on my ratings.
+
+1. A Temporal schedule starts the improvement workflow. The API creates the schedule at startup if it does not exist.
+2. It collects my ratings below 4 from the last 7 days, with each request, plan, and comment. It skips ratings on earlier self-improvement tasks, so it never reacts to its own changes. Results are left out, because research results can quote web pages.
+3. A week without low ratings starts nothing and costs nothing.
+4. Otherwise it creates an improve task on `hurchey/ascii-agent` and runs the normal task workflow. The coder pushes to an `improve/` branch and opens a pull request.
+5. It may only edit `team.py`, `router.py`, and `config.py` in `services/agent/src/agent`. If the diff touches any other file, the review fails without a model call and tells the coder what to revert. The `improve-scope` CI check enforces the same list on GitHub.
+6. The pull request needs green CI and my merge approval, like any other.
+
+`main` is protected: every change needs a pull request with passing `agent`, `web`, and `improve-scope` checks, and the rule applies to admins. The coder's token acts as my account, so this is what stops it from pushing to `main` directly.
+
 ## Human approvals
 
 The agent stops and asks before it:
