@@ -79,6 +79,7 @@ Neon Postgres, owned by the agent service. Alembic manages migrations in `servic
 | model_call | Tokens and cost of one model or search call, for the spend cap |
 | waitlist_entry | An email asking for phase 6 access, and whether the owner approved or rejected it |
 | agent_definition | A specialist agent: name, purpose, instructions, the built-in worker it builds on, its model, and whether it is proposed, active, or retired |
+| comparison | A second version of a task's result, whether it is generating, ready, decided, or failed, and which version I picked |
 
 Grades double as the training dataset for the personal model. Edits are not stored yet.
 
@@ -163,6 +164,19 @@ Everything else runs without me.
 3. Fine-tuned model, from phase 4: an open-weight model trained on Together AI. Supervised fine-tuning on my writing, then DPO on my approve and reject decisions. It is served from Modal and routed through AI Gateway Private Inference. It drafts in my voice and predicts which approvals I'd accept, so it only pings me when unsure.
 
 Training data and model weights never go in this repo.
+
+### Pairwise comparisons
+
+Comparisons collect preference data for a later preference model. Nothing trains on them yet, and the export leaves them out.
+
+1. A finished research or message task shows a button for another version in the console.
+2. A comparison workflow reruns the task's worker once with the same request and plan. It has no review, retries, or approvals. A specialist's instructions are not reused, only the model the task ran on.
+3. Its model and search calls count toward the daily cap like a task's. Over the cap, the comparison fails instead of asking me.
+4. A message's second version is saved, never sent.
+5. The console shows both versions as A and B. The order is random but fixed per comparison, so a refresh does not reshuffle it.
+6. I pick A, B, or about the same. Each decided comparison is one preference example.
+
+A task has at most one generating or ready comparison at a time. Code tasks have none.
 
 ### Training data
 
