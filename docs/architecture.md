@@ -69,13 +69,14 @@ Neon Postgres, owned by the agent service. Alembic manages migrations in `servic
 
 | Record | Purpose |
 | --- | --- |
-| task | A request, its kind (code or research), status and result |
+| task | A request, its kind (code or research), status, result, and the worker model the router chose |
 | task_event | Progress steps the console streams live |
 | approval | A pending human decision and its outcome |
 | grade | A score from me or the reviewer model |
 | profile_entry | A learned preference used by every agent |
 | model_call | Tokens and cost of one model or search call, for the spend cap |
 | waitlist_entry | An email asking for phase 6 access, and whether the owner approved or rejected it |
+| agent_definition | A specialist agent: name, purpose, instructions, the built-in worker it builds on, its model, and whether it is proposed, active, or retired |
 
 Grades double as the training dataset for the personal model. Edits are not stored yet.
 
@@ -88,15 +89,36 @@ Grades double as the training dataset for the personal model. Edits are not stor
 5. Anything on the approval list pauses the workflow and DMs me on Discord.
 6. The result and grades are saved. New preferences go into the profile.
 
+## Specialist agents and the model router
+
+Phase 3 lets the main agent grow its own team.
+
+- Every task starts by loading the active specialist agents. The planner sees each one's name, kind, and purpose.
+- The planner can hand the task to a specialist whose kind matches. The specialist is the built-in coder or researcher with extra instructions on top, and it runs on its own model.
+- When no worker fits and similar tasks are likely to return, the planner proposes a new specialist. A proposal has a name, a purpose, instructions, and three sample requests.
+- The proposal is saved as proposed, and its details go into the task's activity. The workflow then asks me on Discord and in the console.
+- If I approve, the proposal runs an eval. It answers each sample request without tools, so the eval has no side effects. The reviewer scores each answer, and at least 2 must pass.
+- A proposal that passes becomes active and does the current task. A rejected or failed proposal is retired and never runs. The built-in worker does the task instead.
+- The console lists every specialist with its status, kind, model, and purpose. Each name links to the task that proposed it.
+
+Without a specialist, the router picks the worker model from two candidates in config: the cheap model and the strong worker model.
+
+- When less than 25% of the daily cap is left, it picks the cheap model.
+- Code tasks get the strong model, because the coder drives a shell for many turns.
+- Research tasks get the cheap model when the planner marks them easy, and the strong model when it marks them hard.
+- A new specialist keeps the model the router chose for the task that proposed it.
+- The chosen model is saved on the task and shown on its page. Each agent keeps its AI Gateway fallback model.
+
 ## Human approvals
 
 The agent stops and asks before it:
 
 - merges a pull request,
 - spends past the daily cap,
+- creates a new agent,
 - gives up on a task after its last attempt.
 
-Later phases add approvals before it deploys to production, creates a new agent, or touches secrets or messages other people.
+Later phases add approvals before it deploys to production, or touches secrets or messages other people.
 
 Everything else runs without me.
 
