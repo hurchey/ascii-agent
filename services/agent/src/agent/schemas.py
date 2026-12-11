@@ -1,9 +1,11 @@
-from typing import Annotated
+from enum import StrEnum
+from typing import Annotated, Any
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from agent.models import (
+    AgentStatus,
     ApprovalReason,
     EventKind,
     Grader,
@@ -19,11 +21,35 @@ def task_workflow_id(task_id: UUID) -> str:
     return f"{TASK_WORKFLOW_PREFIX}{task_id}"
 
 
+class Difficulty(StrEnum):
+    EASY = "easy"
+    HARD = "hard"
+
+
+class AgentProposal(BaseModel):
+    name: str = Field(description="Short lowercase name with dashes, such as sec-filings")
+    purpose: str = Field(description="One sentence on which tasks it handles")
+    instructions: str = Field(description="What it does on top of the built-in worker")
+    eval_cases: list[str] = Field(description="Three sample requests it should handle well")
+
+
 class Plan(BaseModel):
     kind: TaskKind
     repo: str | None = Field(description="owner/name of the GitHub repo for code tasks, else null")
     summary: str
     steps: list[str]
+    difficulty: Difficulty
+    agent: str | None = Field(default=None, description="Name of the specialist to use, or null")
+    proposal: AgentProposal | None = Field(
+        default=None, description="A new specialist to create, or null"
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def default_difficulty(cls, data: dict[str, Any]) -> dict[str, Any]:
+        # Plans recorded before the model router have no difficulty, and replays must parse them.
+        # A schema default would not work: strict structured outputs reject defaults.
+        return {"difficulty": Difficulty.HARD, **data}
 
 
 class CodeResult(BaseModel):
@@ -90,6 +116,7 @@ class TaskUpdate(BaseModel):
     result: str | None = None
     pr_url: str | None = None
     attempts: int | None = None
+    worker_model: str | None = None
 
 
 class EventInput(BaseModel):
@@ -136,3 +163,31 @@ class PullRequestInput(BaseModel):
     branch: str
     title: str
     body: str
+
+
+class AgentSpec(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    name: str
+    purpose: str
+    instructions: str
+    kind: TaskKind
+    model: str
+
+
+class AgentDefinitionInput(BaseModel):
+    task_id: UUID
+    agent: AgentSpec
+
+
+class AgentStatusInput(BaseModel):
+    agent_id: UUID
+    status: AgentStatus
+
+
+class RouteInput(BaseModel):
+    kind: TaskKind
+    difficulty: Difficulty
+    spent_usd: float
+    cap_usd: float

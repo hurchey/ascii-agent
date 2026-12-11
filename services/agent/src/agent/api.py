@@ -31,6 +31,8 @@ from agent.discord import (
     verify_signature,
 )
 from agent.models import (
+    AgentDefinition,
+    AgentStatus,
     Approval,
     ApprovalReason,
     ApprovalStatus,
@@ -150,6 +152,7 @@ class TaskDetail(TaskSummary):
     plan: str | None
     result: str | None
     attempts: int
+    worker_model: str | None
     events: list[EventOut]
     approvals: list[ApprovalOut]
     grades: list[GradeOut]
@@ -178,6 +181,18 @@ class ProfileEntryOut(OrmModel):
     id: int
     content: str
     source: ProfileSource
+    created_at: datetime
+
+
+class AgentDefinitionOut(OrmModel):
+    id: uuid.UUID
+    name: str
+    purpose: str
+    instructions: str
+    kind: TaskKind
+    model: str
+    status: AgentStatus
+    task_id: uuid.UUID | None
     created_at: datetime
 
 
@@ -364,6 +379,15 @@ async def get_profile() -> list[ProfileEntryOut]:
             select(ProfileEntry).where(ProfileEntry.active).order_by(ProfileEntry.id.desc())
         )
         return [ProfileEntryOut.model_validate(entry) for entry in entries]
+
+
+@app.get("/agents", dependencies=[Authorized])
+async def list_agents() -> list[AgentDefinitionOut]:
+    async with get_sessionmaker()() as session:
+        definitions = await session.scalars(
+            select(AgentDefinition).order_by(AgentDefinition.created_at.desc())
+        )
+        return [AgentDefinitionOut.model_validate(definition) for definition in definitions]
 
 
 @app.get("/tasks/{task_id}/events", dependencies=[Authorized])

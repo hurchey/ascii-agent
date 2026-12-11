@@ -6,21 +6,30 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from agents import ModelResponse
 from temporalio import activity
 from temporalio.client import WorkflowFailureError, WorkflowHandle
 from temporalio.openai_agents.testing import AgentEnvironment, ResponseBuilders, TestModel
 from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Worker
 
-from agent.models import EventKind, TaskKind, TaskStatus
+from agent import router
+from agent.models import AgentStatus, ApprovalReason, EventKind, TaskKind, TaskStatus
 from agent.schemas import (
+    AgentDefinitionInput,
+    AgentProposal,
+    AgentSpec,
+    AgentStatusInput,
     ApprovalInput,
     ApprovalNotice,
     Decision,
+    Difficulty,
     EventInput,
     GradeInput,
     Plan,
+    ProfileUpdate,
     Review,
+    RouteInput,
     TaskSnapshot,
     TaskUpdate,
     TeamModels,
@@ -46,6 +55,9 @@ class FakeActivities:
         self.events: list[EventInput] = []
         self.updates: list[TaskUpdate] = []
         self.approvals: list[ApprovalInput] = []
+        self.active: list[AgentSpec] = []
+        self.proposed: list[AgentDefinitionInput] = []
+        self.statuses: list[AgentStatusInput] = []
 
     @activity.defn(name="get_task")
     async def get_task(self, task_id: UUID) -> TaskSnapshot:
@@ -92,6 +104,22 @@ class FakeActivities:
     async def web_search(self, query: str) -> str:
         return "Temporal is a durable execution platform."
 
+    @activity.defn(name="list_active_agents")
+    async def list_active_agents(self) -> list[AgentSpec]:
+        return self.active
+
+    @activity.defn(name="choose_worker_model")
+    async def choose_worker_model(self, route: RouteInput) -> str:
+        return router.worker_model(route, "cheap-model", "worker-model")
+
+    @activity.defn(name="propose_agent")
+    async def propose_agent(self, request: AgentDefinitionInput) -> None:
+        self.proposed.append(request)
+
+    @activity.defn(name="set_agent_status")
+    async def set_agent_status(self, request: AgentStatusInput) -> None:
+        self.statuses.append(request)
+
     def all(self) -> list[Callable[..., Any]]:
         return [
             self.get_task,
@@ -105,23 +133,63 @@ class FakeActivities:
             self.notify_approval,
             self.resolve_approval,
             self.web_search,
+            self.list_active_agents,
+            self.choose_worker_model,
+            self.propose_agent,
+            self.set_agent_status,
         ]
 
 
 def planner_only(plan: Plan) -> TestModel:
-    return TestModel.returning_responses([ResponseBuilders.output_message(plan.model_dump_json())])
+    return TestModel.returning_responses([plan_response(plan)])
 
 
 def research_model() -> TestModel:
-    plan = Plan(kind=TaskKind.RESEARCH, repo=None, summary="Look it up", steps=["search"])
-    return TestModel.returning_responses(
-        [
-            ResponseBuilders.output_message(plan.model_dump_json()),
-            ResponseBuilders.tool_call(json.dumps({"query": "temporal"}), "web_search"),
-            ResponseBuilders.output_message("Temporal runs durable workflows."),
-            ResponseBuilders.output_message(Review(score=5, feedback="Good").model_dump_json()),
-        ]
+    return TestModel.returning_responses([plan_response(research_plan()), *research_work()])
+
+
+def research_plan(agent: str | None = None, proposal: AgentProposal | None = None) -> Plan:
+    return Plan(
+        kind=TaskKind.RESEARCH,
+        repo=None,
+        summary="Look it up",
+        steps=["search"],
+        difficulty=Difficulty.HARD,
+        agent=agent,
+        proposal=proposal,
     )
+
+
+def plan_response(plan: Plan) -> ModelResponse:
+    return ResponseBuilders.output_message(plan.model_dump_json())
+
+
+def review_response(score: int) -> ModelResponse:
+    return ResponseBuilders.output_message(Review(score=score, feedback="ok").model_dump_json())
+
+
+def research_work() -> list[ModelResponse]:
+    return [
+        ResponseBuilders.tool_call(json.dumps({"query": "temporal"}), "web_search"),
+        ResponseBuilders.output_message("Temporal runs durable workflows."),
+        review_response(5),
+    ]
+
+
+def nothing_learned() -> ModelResponse:
+    return ResponseBuilders.output_message(ProfileUpdate(entries=[]).model_dump_json())
+
+
+def logs(fakes: FakeActivities) -> list[str]:
+    return [event.message for event in fakes.events if event.kind == EventKind.LOG]
+
+
+PROPOSAL = AgentProposal(
+    name="sec-filings",
+    purpose="Answers questions from SEC filings.",
+    instructions="Read the filing on sec.gov first.",
+    eval_cases=["What was Apple's 2025 revenue?", "Who audits Nvidia?"],
+)
 
 
 @pytest.fixture
@@ -169,8 +237,10 @@ async def test_research_task_prices_every_model_call_and_logs_tools(
         "worker-model",
         "reviewer-model",
     ]
-    logs = [event.message for event in fakes.events if event.kind == EventKind.LOG]
-    assert logs == ['researcher web_search {"query": "temporal"}']
+    assert logs(fakes) == [
+        "worker built-in research worker on worker-model",
+        'researcher web_search {"query": "temporal"}',
+    ]
     assert fakes.updates[-1].status == TaskStatus.DONE
 
 
@@ -198,7 +268,13 @@ async def test_code_task_on_a_repo_outside_the_allowed_list_fails(
     temporal: WorkflowEnvironment,
 ) -> None:
     fakes = FakeActivities(spent=0)
-    plan = Plan(kind=TaskKind.CODE, repo="eric/other", summary="Edit", steps=["edit"])
+    plan = Plan(
+        kind=TaskKind.CODE,
+        repo="eric/other",
+        summary="Edit",
+        steps=["edit"],
+        difficulty=Difficulty.EASY,
+    )
     async with start(temporal, fakes, planner_only(plan)) as handle:
         with pytest.raises(WorkflowFailureError):
             await handle.result()
@@ -206,3 +282,108 @@ async def test_code_task_on_a_repo_outside_the_allowed_list_fails(
     errors = [event.message for event in fakes.events if event.kind == EventKind.ERROR]
     assert errors == ["eric/other is not in ALLOWED_REPOS"]
     assert fakes.updates[-1].status == TaskStatus.FAILED
+
+
+async def decide_first_approval(
+    handle: WorkflowHandle[TaskWorkflow, None], fakes: FakeActivities, approved: bool
+) -> None:
+    while not fakes.approvals:
+        await asyncio.sleep(0.05)
+    await handle.signal(
+        TaskWorkflow.decide,
+        Decision(approval_id=fakes.approvals[0].approval_id, approved=approved),
+    )
+
+
+async def test_low_budget_routes_the_worker_to_the_cheap_model(
+    temporal: WorkflowEnvironment,
+) -> None:
+    fakes = FakeActivities(spent=4.5)
+    async with start(temporal, fakes, research_model()) as handle:
+        await handle.result()
+
+    assert [usage.model for usage in fakes.usage] == [
+        "planner-model",
+        "cheap-model",
+        "cheap-model",
+        "reviewer-model",
+    ]
+    assert "cheap-model" in [update.worker_model for update in fakes.updates]
+
+
+async def test_task_routes_to_an_active_specialist_on_its_own_model(
+    temporal: WorkflowEnvironment,
+) -> None:
+    fakes = FakeActivities(spent=0)
+    fakes.active = [
+        AgentSpec(
+            id=uuid4(),
+            name="sec-filings",
+            purpose=PROPOSAL.purpose,
+            instructions=PROPOSAL.instructions,
+            kind=TaskKind.RESEARCH,
+            model="specialist-model",
+        )
+    ]
+    model = TestModel.returning_responses(
+        [plan_response(research_plan(agent="sec-filings")), *research_work()]
+    )
+    async with start(temporal, fakes, model) as handle:
+        await handle.result()
+
+    assert [usage.model for usage in fakes.usage][1:3] == ["specialist-model", "specialist-model"]
+    assert logs(fakes) == [
+        "worker sec-filings on specialist-model",
+        'sec-filings web_search {"query": "temporal"}',
+    ]
+
+
+async def test_rejected_proposal_is_retired_and_the_built_in_worker_runs(
+    temporal: WorkflowEnvironment,
+) -> None:
+    fakes = FakeActivities(spent=0)
+    model = TestModel.returning_responses(
+        [plan_response(research_plan(proposal=PROPOSAL)), *research_work(), nothing_learned()]
+    )
+    async with start(temporal, fakes, model) as handle:
+        await decide_first_approval(handle, fakes, approved=False)
+        await handle.result()
+
+    assert [approval.reason for approval in fakes.approvals] == [ApprovalReason.CREATE_AGENT]
+    assert [request.agent.name for request in fakes.proposed] == ["sec-filings"]
+    assert [request.status for request in fakes.statuses] == [AgentStatus.RETIRED]
+    assert "worker built-in research worker on worker-model" in logs(fakes)
+    assert fakes.updates[-1].status == TaskStatus.DONE
+
+
+@pytest.mark.parametrize(
+    ("scores", "status", "worker"),
+    [
+        ((5, 4), AgentStatus.ACTIVE, "sec-filings"),
+        ((5, 2), AgentStatus.RETIRED, "built-in research worker"),
+    ],
+)
+async def test_approved_proposal_activates_only_when_its_eval_passes(
+    temporal: WorkflowEnvironment, scores: tuple[int, int], status: AgentStatus, worker: str
+) -> None:
+    fakes = FakeActivities(spent=0)
+    evaluation = [
+        response
+        for score in scores
+        for response in (ResponseBuilders.output_message("an answer"), review_response(score))
+    ]
+    model = TestModel.returning_responses(
+        [
+            plan_response(research_plan(proposal=PROPOSAL)),
+            *evaluation,
+            *research_work(),
+            nothing_learned(),
+        ]
+    )
+    async with start(temporal, fakes, model) as handle:
+        await decide_first_approval(handle, fakes, approved=True)
+        await handle.result()
+
+    assert [request.status for request in fakes.statuses] == [status]
+    assert fakes.proposed[0].agent.model == "worker-model"
+    assert f"worker {worker} on worker-model" in logs(fakes)

@@ -57,6 +57,12 @@ class Grader(StrEnum):
     HUMAN = "human"
 
 
+class AgentStatus(StrEnum):
+    PROPOSED = "proposed"
+    ACTIVE = "active"
+    RETIRED = "retired"
+
+
 class ProfileSource(StrEnum):
     CONSOLE = "console"
     DISCORD = "discord"
@@ -92,6 +98,7 @@ class Task(Base):
     result: Mapped[str | None]
     pr_url: Mapped[str | None]
     attempts: Mapped[int] = mapped_column(default=0)
+    worker_model: Mapped[str | None]
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
     events: Mapped[list["TaskEvent"]] = relationship(order_by="TaskEvent.id", lazy="raise")
@@ -189,4 +196,20 @@ class ProfileEntry(Base):
     task_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("tasks.id", ondelete="SET NULL"))
     active: Mapped[bool] = mapped_column(default=True)
     activity_key: Mapped[str | None] = mapped_column(unique=True)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class AgentDefinition(Base):
+    __tablename__ = "agent_definitions"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    name: Mapped[str]
+    purpose: Mapped[str]
+    instructions: Mapped[str]
+    kind: Mapped[TaskKind] = mapped_column(_text_enum(TaskKind))
+    model: Mapped[str]
+    status: Mapped[AgentStatus] = mapped_column(
+        _text_enum(AgentStatus), default=AgentStatus.PROPOSED
+    )
+    task_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("tasks.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())

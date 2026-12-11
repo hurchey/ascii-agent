@@ -1,7 +1,10 @@
 """Run with: uv run python -m agent.evals
 
 Reports how often the reviewer agrees with Eric's grades, then runs the planner on fixed cases.
-The planner cases call AI Gateway, so each run costs a few cents."""
+The planner cases call AI Gateway, so each run costs a few cents.
+
+A proposed specialist agent is also evaluated inside its task: it answers the cases the planner
+wrote, the reviewer scores each answer, and it activates only when enough of them pass."""
 
 import asyncio
 from dataclasses import dataclass
@@ -16,9 +19,11 @@ from agent.activities import gateway_client
 from agent.config import get_settings
 from agent.db import get_sessionmaker
 from agent.models import Grade, Grader, TaskKind
-from agent.schemas import Plan
+from agent.schemas import Plan, Review
 
 REPOS = ["hurchey/ascii-agent"]
+SPECIALIST_CASES = 3
+SPECIALIST_PASSES_NEEDED = 2
 
 
 @dataclass(frozen=True)
@@ -68,9 +73,13 @@ def planner_failures(case: PlannerCase, plan: Plan) -> list[str]:
     return failures
 
 
+def specialist_passed(reviews: list[Review]) -> bool:
+    return sum(review.passed for review in reviews) >= SPECIALIST_PASSES_NEEDED
+
+
 async def planner_cases() -> None:
     settings = get_settings()
-    agent = team.planner(settings.planner_model, settings.reviewer_model, [], REPOS)
+    agent = team.planner(settings.planner_model, settings.reviewer_model, [], REPOS, [])
     config = RunConfig(
         model_provider=OpenAIProvider(openai_client=gateway_client(), use_responses=False)
     )

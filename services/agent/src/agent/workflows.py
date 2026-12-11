@@ -24,8 +24,9 @@ with workflow.unsafe.imports_passed_through():
     from agents.tool_context import ToolContext
     from temporalio.openai_agents.workflow import temporal_sandbox_client
 
-    from agent import activities, team
+    from agent import activities, evals, router, specialists, team
     from agent.models import (
+        AgentStatus,
         ApprovalReason,
         EventKind,
         Grader,
@@ -34,6 +35,10 @@ with workflow.unsafe.imports_passed_through():
         TaskStatus,
     )
     from agent.schemas import (
+        AgentDefinitionInput,
+        AgentProposal,
+        AgentSpec,
+        AgentStatusInput,
         ApprovalInput,
         ApprovalNotice,
         CodeResult,
@@ -46,6 +51,7 @@ with workflow.unsafe.imports_passed_through():
         ProfileUpdate,
         PullRequestInput,
         Review,
+        RouteInput,
         TaskUpdate,
         UsageInput,
         WorkflowInput,
@@ -58,6 +64,8 @@ REVIEW_DIFF_LIMIT = 60_000
 TOOL_LOG_LIMIT = 300
 # Histories recorded before this patch priced each run once, after it succeeded.
 USAGE_PER_MODEL_CALL = "usage-per-model-call"
+# Histories recorded before this patch always ran the built-in worker on the configured model.
+AGENT_DEFINITIONS = "agent-definitions"
 # The sandbox holds a GitHub token, so it may only reach GitHub and package registries.
 SANDBOX_ALLOWED_HOSTS = [
     "github.com",
@@ -188,6 +196,7 @@ class TaskWorkflow:
         self._decisions: dict[UUID, Decision] = {}
         self._decisions_made: list[str] = []
         self._over_cap_approved = False
+        self._specialist: AgentSpec | None = None
 
     @workflow.signal
     def decide(self, decision: Decision) -> None:
@@ -209,11 +218,16 @@ class TaskWorkflow:
     async def _run_task(self) -> None:
         prompt = (await run_activity(activities.get_task, self._input.task_id)).prompt
         self._profile = await run_activity(activities.load_profile)
+        routed = workflow.patched(AGENT_DEFINITIONS)
+        active = await run_activity(specialists.list_active_agents) if routed else []
 
         models = self._input.models
+        self._worker_model = models.worker
         await self._update(status=TaskStatus.PLANNING)
         plan = await self._run_agent(
-            team.planner(models.planner, models.reviewer, self._profile, self._input.allowed_repos),
+            team.planner(
+                models.planner, models.reviewer, self._profile, self._input.allowed_repos, active
+            ),
             prompt,
             Plan,
         )
@@ -226,6 +240,8 @@ class TaskWorkflow:
             and plan.repo not in self._input.allowed_repos
         ):
             raise ApplicationError(f"{plan.repo} is not in ALLOWED_REPOS", non_retryable=True)
+        if routed:
+            await self._route(plan, active)
 
         attempts = 0
         pr_url: str | None = None
@@ -292,13 +308,10 @@ class TaskWorkflow:
 
         match plan.kind:
             case TaskKind.RESEARCH:
-                report = await self._run_agent(
-                    team.researcher(
-                        models.worker, models.reviewer, self._profile, workflow.now().date()
-                    ),
-                    brief,
-                    str,
+                researcher = team.researcher(
+                    self._worker_model, models.reviewer, self._profile, workflow.now().date()
                 )
+                report = await self._run_agent(self._specialized(researcher), brief, str)
                 await self._update(result=report)
                 await self._event(EventKind.RESULT, "report written")
                 return report, None
@@ -317,8 +330,11 @@ class TaskWorkflow:
                         }
                     ),
                 )
+                coder = team.coder(
+                    self._worker_model, models.reviewer, self._profile, plan.repo, branch
+                )
                 result = await self._run_agent(
-                    team.coder(models.worker, models.reviewer, self._profile, plan.repo, branch),
+                    self._specialized(coder),
                     brief,
                     CodeResult,
                     run_config=RunConfig(sandbox=sandbox),
@@ -341,6 +357,81 @@ class TaskWorkflow:
                 return f"{result.summary}\n\nDiff:\n{diff[:REVIEW_DIFF_LIMIT]}", pr_url
             case _:
                 assert_never(plan.kind)
+
+    def _specialized(self, worker: Agent) -> Agent:
+        if self._specialist is None:
+            return worker
+        return specialists.specialize(worker, self._specialist)
+
+    async def _route(self, plan: Plan, active: list[AgentSpec]) -> None:
+        chosen = next(
+            (spec for spec in active if spec.name == plan.agent and spec.kind == plan.kind), None
+        )
+        if chosen is not None:
+            self._specialist = chosen
+            self._worker_model = chosen.model
+        else:
+            spent = await run_activity(activities.spend_today)
+            self._worker_model = await run_activity(
+                router.choose_worker_model,
+                RouteInput(
+                    kind=plan.kind,
+                    difficulty=plan.difficulty,
+                    spent_usd=spent,
+                    cap_usd=self._input.daily_spend_cap_usd,
+                ),
+            )
+            if plan.proposal is not None:
+                self._specialist = await self._propose(plan.kind, plan.proposal)
+        worker = self._specialist.name if self._specialist else f"built-in {plan.kind} worker"
+        await self._update(worker_model=self._worker_model)
+        await self._event(EventKind.LOG, f"worker {worker} on {self._worker_model}")
+
+    async def _propose(self, kind: TaskKind, proposal: AgentProposal) -> AgentSpec | None:
+        spec = AgentSpec(
+            id=workflow.uuid4(),
+            name=proposal.name,
+            purpose=proposal.purpose,
+            instructions=proposal.instructions,
+            kind=kind,
+            model=self._worker_model,
+        )
+        await run_activity(
+            specialists.propose_agent, AgentDefinitionInput(task_id=self._input.task_id, agent=spec)
+        )
+        cases = proposal.eval_cases[: evals.SPECIALIST_CASES]
+        await self._event(
+            EventKind.LOG,
+            f"proposed agent {spec.name}: {spec.purpose}\n{spec.instructions}\n\neval cases:\n"
+            + "\n".join(f"- {case}" for case in cases),
+        )
+        decision = await self._ask(
+            ApprovalReason.CREATE_AGENT,
+            f"Create agent {spec.name}, a {kind} worker on {spec.model}? {spec.purpose}",
+        )
+        passed = decision.approved and await self._evaluate(spec, cases)
+        status = AgentStatus.ACTIVE if passed else AgentStatus.RETIRED
+        await run_activity(
+            specialists.set_agent_status, AgentStatusInput(agent_id=spec.id, status=status)
+        )
+        await self._event(EventKind.LOG, f"agent {spec.name} is {status}")
+        return spec if passed else None
+
+    async def _evaluate(self, spec: AgentSpec, cases: list[str]) -> bool:
+        models = self._input.models
+        candidate = specialists.eval_agent(spec, models.reviewer, self._profile)
+        reviewer = team.reviewer(models.reviewer, models.worker, self._profile)
+        reviews: list[Review] = []
+        for case in cases:
+            answer = await self._run_agent(candidate, case, str)
+            reviews.append(
+                await self._run_agent(reviewer, f"Request:\n{case}\n\nWork:\n{answer}", Review)
+            )
+        passed = evals.specialist_passed(reviews)
+        scores = ", ".join(f"{review.score}/5" for review in reviews) or "no cases"
+        verdict = "passed" if passed else "failed"
+        await self._event(EventKind.REVIEW, f"eval of {spec.name} {verdict}: {scores}")
+        return passed
 
     async def _review(self, prompt: str, plan_text: str, work: str, attempt: int) -> Review:
         await self._update(status=TaskStatus.REVIEWING)
@@ -429,6 +520,7 @@ class TaskWorkflow:
         result: str | None = None,
         pr_url: str | None = None,
         attempts: int | None = None,
+        worker_model: str | None = None,
     ) -> None:
         await run_activity(
             activities.update_task,
@@ -441,6 +533,7 @@ class TaskWorkflow:
                 result=result,
                 pr_url=pr_url,
                 attempts=attempts,
+                worker_model=worker_model,
             ),
         )
 
