@@ -4,13 +4,15 @@ import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import {
+  chooseVersion,
   createGoal,
   createTask,
   decideApproval,
   giveFeedback,
   setGoalStatus,
+  startComparison,
 } from "@/lib/agent-api";
-import { zGoalStatus } from "@/lib/api/generated/zod.gen";
+import { zComparisonChoice, zGoalStatus } from "@/lib/api/generated/zod.gen";
 import { requireOwner } from "@/lib/session";
 import { FeedbackForm } from "./feedback-form";
 
@@ -64,5 +66,27 @@ export async function decideAction(formData: FormData) {
   await requireOwner();
   const { taskId, approvalId, decision } = DecisionForm.parse(Object.fromEntries(formData));
   await decideApproval(approvalId, decision === "approve");
+  redirect(`/console/tasks/${taskId}`);
+}
+
+const CompareForm = z.object({ taskId: z.uuid() });
+
+const ChoiceForm = z.object({
+  taskId: z.uuid(),
+  comparisonId: z.uuid(),
+  choice: zComparisonChoice,
+});
+
+export async function compareAction(formData: FormData) {
+  await requireOwner();
+  const { taskId } = CompareForm.parse(Object.fromEntries(formData));
+  await startComparison(taskId);
+  redirect(`/console/tasks/${taskId}`);
+}
+
+export async function chooseAction(formData: FormData) {
+  await requireOwner();
+  const { taskId, comparisonId, choice } = ChoiceForm.parse(Object.fromEntries(formData));
+  await chooseVersion(comparisonId, choice);
   redirect(`/console/tasks/${taskId}`);
 }

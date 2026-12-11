@@ -179,6 +179,96 @@
         }
       }
     },
+    "/tasks/{task_id}/comparisons": {
+      "post": {
+        "summary": "Create Comparison",
+        "operationId": "create_comparison_tasks__task_id__comparisons_post",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyComparisonOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/comparisons/{comparison_id}/choice": {
+      "post": {
+        "summary": "Choose",
+        "operationId": "choose_comparisons__comparison_id__choice_post",
+        "parameters": [
+          {
+            "name": "comparison_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Comparison Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChoiceIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DecidedComparisonOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/waitlist": {
       "post": {
         "summary": "Join Waitlist",
@@ -716,6 +806,73 @@
         ],
         "title": "ApprovalStatus"
       },
+      "ChoiceIn": {
+        "properties": {
+          "choice": {
+            "$ref": "#/components/schemas/ComparisonChoice"
+          }
+        },
+        "type": "object",
+        "required": [
+          "choice"
+        ],
+        "title": "ChoiceIn"
+      },
+      "ComparisonChoice": {
+        "type": "string",
+        "enum": [
+          "original",
+          "alternative",
+          "same"
+        ],
+        "title": "ComparisonChoice"
+      },
+      "DecidedComparisonOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "alternative": {
+            "type": "string",
+            "title": "Alternative"
+          },
+          "alternative_first": {
+            "type": "boolean",
+            "title": "Alternative First"
+          },
+          "status": {
+            "type": "string",
+            "const": "decided",
+            "title": "Status"
+          },
+          "choice": {
+            "$ref": "#/components/schemas/ComparisonChoice"
+          },
+          "decided_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Decided At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "created_at",
+          "alternative",
+          "alternative_first",
+          "status",
+          "choice",
+          "decided_at"
+        ],
+        "title": "DecidedComparisonOut"
+      },
       "DecisionIn": {
         "properties": {
           "approved": {
@@ -739,6 +896,35 @@
           "approved"
         ],
         "title": "DecisionIn"
+      },
+      "EmptyComparisonOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "generating",
+              "failed"
+            ],
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "created_at",
+          "status"
+        ],
+        "title": "EmptyComparisonOut"
       },
       "EventKind": {
         "type": "string",
@@ -1018,6 +1204,42 @@
         ],
         "title": "ProfileSource"
       },
+      "ReadyComparisonOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "alternative": {
+            "type": "string",
+            "title": "Alternative"
+          },
+          "alternative_first": {
+            "type": "boolean",
+            "title": "Alternative First"
+          },
+          "status": {
+            "type": "string",
+            "const": "ready",
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "created_at",
+          "alternative",
+          "alternative_first",
+          "status"
+        ],
+        "title": "ReadyComparisonOut"
+      },
       "ReviewOut": {
         "properties": {
           "task_id": {
@@ -1168,6 +1390,32 @@
             },
             "type": "array",
             "title": "Grades"
+          },
+          "comparisons": {
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/EmptyComparisonOut"
+                },
+                {
+                  "$ref": "#/components/schemas/ReadyComparisonOut"
+                },
+                {
+                  "$ref": "#/components/schemas/DecidedComparisonOut"
+                }
+              ],
+              "discriminator": {
+                "propertyName": "status",
+                "mapping": {
+                  "decided": "#/components/schemas/DecidedComparisonOut",
+                  "failed": "#/components/schemas/EmptyComparisonOut",
+                  "generating": "#/components/schemas/EmptyComparisonOut",
+                  "ready": "#/components/schemas/ReadyComparisonOut"
+                }
+              }
+            },
+            "type": "array",
+            "title": "Comparisons"
           }
         },
         "type": "object",
@@ -1185,7 +1433,8 @@
           "worker_model",
           "events",
           "approvals",
-          "grades"
+          "grades",
+          "comparisons"
         ],
         "title": "TaskDetail"
       },

@@ -72,6 +72,49 @@ export type ApprovalReason = 'merge_pr' | 'deploy' | 'spend' | 'create_agent' | 
 export type ApprovalStatus = 'pending' | 'approved' | 'rejected';
 
 /**
+ * ChoiceIn
+ */
+export type ChoiceIn = {
+    choice: ComparisonChoice;
+};
+
+/**
+ * ComparisonChoice
+ */
+export type ComparisonChoice = 'original' | 'alternative' | 'same';
+
+/**
+ * DecidedComparisonOut
+ */
+export type DecidedComparisonOut = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Alternative
+     */
+    alternative: string;
+    /**
+     * Alternative First
+     */
+    alternative_first: boolean;
+    /**
+     * Status
+     */
+    status: 'decided';
+    choice: ComparisonChoice;
+    /**
+     * Decided At
+     */
+    decided_at: string;
+};
+
+/**
  * DecisionIn
  */
 export type DecisionIn = {
@@ -83,6 +126,24 @@ export type DecisionIn = {
      * Note
      */
     note?: string | null;
+};
+
+/**
+ * EmptyComparisonOut
+ */
+export type EmptyComparisonOut = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Status
+     */
+    status: 'generating' | 'failed';
 };
 
 /**
@@ -266,6 +327,32 @@ export type ProfileEntryOut = {
 export type ProfileSource = 'console' | 'discord' | 'approval' | 'github' | 'review';
 
 /**
+ * ReadyComparisonOut
+ */
+export type ReadyComparisonOut = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Alternative
+     */
+    alternative: string;
+    /**
+     * Alternative First
+     */
+    alternative_first: boolean;
+    /**
+     * Status
+     */
+    status: 'ready';
+};
+
+/**
  * ReviewOut
  */
 export type ReviewOut = {
@@ -345,6 +432,10 @@ export type TaskDetail = {
      * Grades
      */
     grades: Array<GradeOut>;
+    /**
+     * Comparisons
+     */
+    comparisons: Array<EmptyComparisonOut | ReadyComparisonOut | DecidedComparisonOut>;
 };
 
 /**
@@ -566,6 +657,66 @@ export type GiveFeedbackTasksTaskIdFeedbackPostResponses = {
 };
 
 export type GiveFeedbackTasksTaskIdFeedbackPostResponse = GiveFeedbackTasksTaskIdFeedbackPostResponses[keyof GiveFeedbackTasksTaskIdFeedbackPostResponses];
+
+export type CreateComparisonTasksTaskIdComparisonsPostData = {
+    body?: never;
+    path: {
+        /**
+         * Task Id
+         */
+        task_id: string;
+    };
+    query?: never;
+    url: '/tasks/{task_id}/comparisons';
+};
+
+export type CreateComparisonTasksTaskIdComparisonsPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type CreateComparisonTasksTaskIdComparisonsPostError = CreateComparisonTasksTaskIdComparisonsPostErrors[keyof CreateComparisonTasksTaskIdComparisonsPostErrors];
+
+export type CreateComparisonTasksTaskIdComparisonsPostResponses = {
+    /**
+     * Successful Response
+     */
+    201: EmptyComparisonOut;
+};
+
+export type CreateComparisonTasksTaskIdComparisonsPostResponse = CreateComparisonTasksTaskIdComparisonsPostResponses[keyof CreateComparisonTasksTaskIdComparisonsPostResponses];
+
+export type ChooseComparisonsComparisonIdChoicePostData = {
+    body: ChoiceIn;
+    path: {
+        /**
+         * Comparison Id
+         */
+        comparison_id: string;
+    };
+    query?: never;
+    url: '/comparisons/{comparison_id}/choice';
+};
+
+export type ChooseComparisonsComparisonIdChoicePostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ChooseComparisonsComparisonIdChoicePostError = ChooseComparisonsComparisonIdChoicePostErrors[keyof ChooseComparisonsComparisonIdChoicePostErrors];
+
+export type ChooseComparisonsComparisonIdChoicePostResponses = {
+    /**
+     * Successful Response
+     */
+    200: DecidedComparisonOut;
+};
+
+export type ChooseComparisonsComparisonIdChoicePostResponse = ChooseComparisonsComparisonIdChoicePostResponses[keyof ChooseComparisonsComparisonIdChoicePostResponses];
 
 export type JoinWaitlistWaitlistPostData = {
     body: WaitlistIn;

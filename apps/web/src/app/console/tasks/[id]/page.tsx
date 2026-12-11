@@ -9,6 +9,7 @@ import { Status } from "@/components/console/status";
 import { getTask } from "@/lib/agent-api";
 import { requireOwner } from "@/lib/session";
 import { decideAction } from "../../actions";
+import { ComparisonView } from "../../comparison";
 import { RatingForm } from "../../rating-form";
 
 export const metadata: Metadata = {
@@ -35,6 +36,8 @@ async function TaskView({ params }: Pick<PageProps<"/console/tasks/[id]">, "para
   const pending = task.approvals.filter((approval) => approval.status === "pending");
   const finished = task.status === "done" || task.status === "failed";
   const rated = task.grades.some((grade) => grade.grader === "human");
+  const comparable =
+    task.status === "done" && (task.kind === "research" || task.kind === "message");
 
   return (
     <>
@@ -86,6 +89,16 @@ async function TaskView({ params }: Pick<PageProps<"/console/tasks/[id]">, "para
           <p className="whitespace-pre-wrap">
             <LinkedText text={task.result} />
           </p>
+        </Section>
+      )}
+
+      {comparable && task.result && (
+        <Section title="Another version">
+          <ComparisonView
+            taskId={task.id}
+            original={task.result}
+            comparison={task.comparisons.at(-1)}
+          />
         </Section>
       )}
 
