@@ -11,6 +11,7 @@ class TaskSource(StrEnum):
     CONSOLE = "console"
     DISCORD = "discord"
     GOAL = "goal"
+    IMPROVE = "improve"
 
 
 class TaskKind(StrEnum):

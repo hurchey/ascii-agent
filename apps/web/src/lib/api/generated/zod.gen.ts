@@ -189,7 +189,8 @@ export const zAgentDefinitionOut = z.object({
 export const zTaskSource = z.enum([
     'console',
     'discord',
-    'goal'
+    'goal',
+    'improve'
 ]);
 
 /**

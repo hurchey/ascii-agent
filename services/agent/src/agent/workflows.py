@@ -32,6 +32,7 @@ with workflow.unsafe.imports_passed_through():
         Grader,
         ProfileSource,
         TaskKind,
+        TaskSource,
         TaskStatus,
     )
     from agent.schemas import (
@@ -219,7 +220,10 @@ class TaskWorkflow:
             raise ApplicationError(f"Task failed: {cause}", non_retryable=True) from error
 
     async def _run_task(self) -> None:
-        prompt = (await run_activity(activities.get_task, self._input.task_id)).prompt
+        snapshot = await run_activity(activities.get_task, self._input.task_id)
+        prompt = snapshot.prompt
+        self._improving = snapshot.source == TaskSource.IMPROVE
+        self._outside_scope: list[str] = []
         self._profile = await run_activity(activities.load_profile)
         routed = workflow.patched(AGENT_DEFINITIONS)
         active = await run_activity(specialists.list_active_agents) if routed else []
@@ -324,7 +328,8 @@ class TaskWorkflow:
             case TaskKind.CODE:
                 if plan.repo is None:
                     raise ApplicationError("Planner chose a code task without a repo")
-                branch = f"agent/{str(self._input.task_id)[:8]}"
+                prefix = "improve" if self._improving else "agent"
+                branch = f"{prefix}/{str(self._input.task_id)[:8]}"
                 sandbox = SandboxRunConfig(
                     client=temporal_sandbox_client(
                         "vercel", {"start_to_close_timeout": timedelta(minutes=10)}
@@ -360,6 +365,8 @@ class TaskWorkflow:
                 await self._update(result=result.summary)
                 await self._event(EventKind.RESULT, f"pushed {result.branch}: {pr_url}")
                 diff = await run_activity(activities.pull_request_diff, pr_url)
+                if self._improving:
+                    self._outside_scope = activities.files_outside_scope(diff)
                 return f"{result.summary}\n\nDiff:\n{diff[:REVIEW_DIFF_LIMIT]}", pr_url
             case _:
                 assert_never(plan.kind)
@@ -442,11 +449,18 @@ class TaskWorkflow:
     async def _review(self, prompt: str, plan_text: str, work: str, attempt: int) -> Review:
         await self._update(status=TaskStatus.REVIEWING)
         models = self._input.models
-        review = await self._run_agent(
-            team.reviewer(models.reviewer, models.worker, self._profile, self._ratings),
-            f"Request:\n{prompt}\n\nPlan:\n{plan_text}\n\nWork:\n{work}",
-            Review,
-        )
+        if self._outside_scope:
+            review = Review(
+                score=1,
+                feedback=f"Only edit {', '.join(activities.IMPROVE_FILES)}. "
+                f"Revert your changes to {', '.join(self._outside_scope)}.",
+            )
+        else:
+            review = await self._run_agent(
+                team.reviewer(models.reviewer, models.worker, self._profile, self._ratings),
+                f"Request:\n{prompt}\n\nPlan:\n{plan_text}\n\nWork:\n{work}",
+                Review,
+            )
         await run_activity(
             activities.save_grade,
             GradeInput(
@@ -557,6 +571,18 @@ class GoalWorkflow:
         task = await run_activity(
             activities.create_goal_task, GoalTaskInput(goal_id=goal_id, task_id=workflow.uuid4())
         )
+        if task is None:
+            return
+        await workflow.execute_child_workflow(
+            TaskWorkflow.run, task, id=task_workflow_id(task.task_id)
+        )
+
+
+@workflow.defn
+class ImproveWorkflow:
+    @workflow.run
+    async def run(self) -> None:
+        task = await run_activity(activities.create_improvement_task, workflow.uuid4())
         if task is None:
             return
         await workflow.execute_child_workflow(

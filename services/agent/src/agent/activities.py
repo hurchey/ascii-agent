@@ -1,6 +1,7 @@
 import asyncio
 import ipaddress
-from datetime import UTC, datetime
+import re
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from functools import cache
 from uuid import UUID
@@ -32,6 +33,7 @@ from agent.models import (
     TaskSource,
 )
 from agent.schemas import (
+    PASS_SCORE,
     TASK_WORKFLOW_PREFIX,
     ApprovalInput,
     ApprovalNotice,
@@ -40,6 +42,7 @@ from agent.schemas import (
     GoalTaskInput,
     GradeInput,
     HumanRating,
+    ImprovementFeedback,
     ProfileEntriesInput,
     PullRequestInput,
     TaskSnapshot,
@@ -57,6 +60,14 @@ MAX_REDIRECTS = 5
 RETRY_POLICY = RetryPolicy(maximum_attempts=5)
 RATING_EXAMPLES = 10
 RATING_TEXT_LIMIT = 500
+IMPROVE_REPO = "hurchey/ascii-agent"
+IMPROVE_FILES = [
+    "services/agent/src/agent/team.py",
+    "services/agent/src/agent/router.py",
+    "services/agent/src/agent/config.py",
+]
+IMPROVE_WINDOW = timedelta(days=7)
+IMPROVE_EXAMPLES = 20
 
 
 @cache
@@ -146,11 +157,67 @@ async def create_goal_task(request: GoalTaskInput) -> WorkflowInput | None:
     return task_input(request.task_id)
 
 
+def files_outside_scope(diff: str) -> list[str]:
+    changed = re.findall(r"^diff --git a/(\S+) b/(\S+)$", diff, flags=re.MULTILINE)
+    paths = dict.fromkeys(path for pair in changed for path in pair)
+    return [path for path in paths if path not in IMPROVE_FILES]
+
+
+def improvement_prompt(feedback: list[ImprovementFeedback]) -> str:
+    examples = "\n\n".join(
+        f"Request: {item.prompt[:RATING_TEXT_LIMIT]}\n"
+        f"Plan: {(item.plan or '(none)')[:RATING_TEXT_LIMIT]}\n"
+        f"Rating: {item.score}/5. Eric said: {item.feedback[:RATING_TEXT_LIMIT]}"
+        for item in feedback
+    )
+    return (
+        f"In the GitHub repo {IMPROVE_REPO}, change the agents so they would have earned better "
+        "ratings on the requests below.\n"
+        f"Only edit these files: {', '.join(IMPROVE_FILES)}. "
+        "Pull requests that touch any other file fail CI.\n"
+        "Look for patterns across the feedback and make the smallest change that addresses them, "
+        "usually in the agent instructions in team.py. In the pull request body, say which "
+        "feedback each change answers.\n\n"
+        f"Eric's ratings below {PASS_SCORE} from the last {IMPROVE_WINDOW.days} days:\n\n{examples}"
+    )
+
+
+@activity.defn
+async def create_improvement_task(task_id: UUID) -> WorkflowInput | None:
+    # Results are left out because research results can quote web pages.
+    statement = (
+        select(Task.prompt, Task.plan, Grade.score, Grade.feedback)
+        .join(Grade)
+        .where(
+            Grade.grader == Grader.HUMAN,
+            Grade.score < PASS_SCORE,
+            Grade.created_at > func.now() - IMPROVE_WINDOW,
+            Task.source != TaskSource.IMPROVE,
+        )
+        .order_by(Grade.id.desc())
+        .limit(IMPROVE_EXAMPLES)
+    )
+    async with get_sessionmaker().begin() as session:
+        rows = (await session.execute(statement)).all()
+        if not rows:
+            return None
+        feedback = [
+            ImprovementFeedback(prompt=prompt, plan=plan, score=score, feedback=text)
+            for prompt, plan, score, text in rows
+        ]
+        await session.execute(
+            insert(Task)
+            .values(id=task_id, prompt=improvement_prompt(feedback), source=TaskSource.IMPROVE)
+            .on_conflict_do_nothing(index_elements=[Task.id])
+        )
+    return task_input(task_id)
+
+
 @activity.defn
 async def get_task(task_id: UUID) -> TaskSnapshot:
     async with get_sessionmaker()() as session:
         task = await session.get_one(Task, task_id)
-        return TaskSnapshot(prompt=task.prompt)
+        return TaskSnapshot(prompt=task.prompt, source=task.source)
 
 
 @activity.defn
@@ -416,6 +483,7 @@ async def merge_pull_request(pr_url: str) -> None:
 
 ACTIVITIES = [
     create_goal_task,
+    create_improvement_task,
     get_task,
     update_task,
     add_event,

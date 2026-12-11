@@ -11,6 +11,7 @@ from agent.models import (
     Grader,
     ProfileSource,
     TaskKind,
+    TaskSource,
     TaskStatus,
 )
 
@@ -119,8 +120,17 @@ class GoalTaskInput(BaseModel):
     task_id: UUID
 
 
+class ImprovementFeedback(BaseModel):
+    prompt: str
+    plan: str | None
+    score: int
+    feedback: str
+
+
 class TaskSnapshot(BaseModel):
     prompt: str
+    # Snapshots recorded before this field existed decode as None.
+    source: TaskSource | None = None
 
 
 class TaskUpdate(BaseModel):

@@ -79,8 +79,8 @@ def owner_grade(task: Task) -> Grade | None:
 
 
 def written_for_task(task: Task) -> bool:
-    # A goal reuses its prompt on every run, so goal tasks would repeat the same writing.
-    return task.source != TaskSource.GOAL
+    # A goal reuses its prompt on every run, and the agent writes improvement prompts itself.
+    return task.source not in (TaskSource.GOAL, TaskSource.IMPROVE)
 
 
 def decision(approval: Approval) -> tuple[str, str] | None:

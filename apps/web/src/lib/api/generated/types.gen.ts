@@ -355,7 +355,7 @@ export type TaskKind = 'code' | 'research';
 /**
  * TaskSource
  */
-export type TaskSource = 'console' | 'discord' | 'goal';
+export type TaskSource = 'console' | 'discord' | 'goal' | 'improve';
 
 /**
  * TaskStatus
