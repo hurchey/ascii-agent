@@ -12,6 +12,7 @@ import {
 } from "@/lib/agent-api";
 import { zGoalStatus } from "@/lib/api/generated/zod.gen";
 import { requireOwner } from "@/lib/session";
+import { FeedbackForm } from "./feedback-form";
 
 const Prompt = z.string().trim().min(1).max(10_000);
 
@@ -50,12 +51,6 @@ const DecisionForm = z.object({
   taskId: z.uuid(),
   approvalId: z.uuid(),
   decision: z.enum(["approve", "reject"]),
-});
-
-const FeedbackForm = z.object({
-  taskId: z.uuid(),
-  score: z.coerce.number().int().min(1).max(5),
-  feedback: z.string().trim().max(4_000),
 });
 
 export async function feedbackAction(formData: FormData) {
