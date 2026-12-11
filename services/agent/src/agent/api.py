@@ -3,8 +3,8 @@ import hmac
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta
-from typing import Annotated, Self, assert_never
+from datetime import UTC, datetime, timedelta
+from typing import Annotated, Literal, Self, assert_never
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
@@ -17,6 +17,7 @@ from temporalio.client import Client
 from temporalio.service import RPCError, RPCStatusCode
 
 from agent.activities import task_input
+from agent.comparisons import fail_comparison
 from agent.config import get_settings
 from agent.db import get_sessionmaker
 from agent.discord import (
@@ -43,6 +44,9 @@ from agent.models import (
     Approval,
     ApprovalReason,
     ApprovalStatus,
+    Comparison,
+    ComparisonChoice,
+    ComparisonStatus,
     EventKind,
     Goal,
     GoalStatus,
@@ -60,12 +64,15 @@ from agent.models import (
 )
 from agent.schemas import (
     PASS_SCORE,
+    ComparisonInput,
+    ComparisonTask,
     Decision,
     Learning,
+    comparison_workflow_id,
     task_workflow_id,
 )
 from agent.temporal import build_worker, connect
-from agent.workflows import LearnWorkflow, TaskWorkflow
+from agent.workflows import ComparisonWorkflow, LearnWorkflow, TaskWorkflow
 
 FINISHED = {TaskStatus.DONE, TaskStatus.FAILED}
 POLL_SECONDS = 1.0
@@ -162,6 +169,35 @@ class ReviewOut(BaseModel):
     grade: GradeOut
 
 
+class ComparisonOut(OrmModel):
+    id: uuid.UUID
+    created_at: datetime
+
+
+class EmptyComparisonOut(ComparisonOut):
+    status: Literal[ComparisonStatus.GENERATING, ComparisonStatus.FAILED]
+
+
+class VersionsOut(ComparisonOut):
+    alternative: str
+    alternative_first: bool
+
+
+class ReadyComparisonOut(VersionsOut):
+    status: Literal[ComparisonStatus.READY]
+
+
+class DecidedComparisonOut(VersionsOut):
+    status: Literal[ComparisonStatus.DECIDED]
+    choice: ComparisonChoice
+    decided_at: datetime
+
+
+AnyComparisonOut = Annotated[
+    EmptyComparisonOut | ReadyComparisonOut | DecidedComparisonOut, Field(discriminator="status")
+]
+
+
 class TaskDetail(TaskSummary):
     repo: str | None
     plan: str | None
@@ -171,6 +207,11 @@ class TaskDetail(TaskSummary):
     events: list[EventOut]
     approvals: list[ApprovalOut]
     grades: list[GradeOut]
+    comparisons: list[AnyComparisonOut]
+
+
+class ChoiceIn(BaseModel):
+    choice: ComparisonChoice
 
 
 class DecisionIn(BaseModel):
@@ -342,6 +383,7 @@ async def get_task(task_id: uuid.UUID) -> TaskDetail:
                 selectinload(Task.events),
                 selectinload(Task.approvals),
                 selectinload(Task.grades),
+                selectinload(Task.comparisons),
             ],
         )
         if task is None:
@@ -385,6 +427,54 @@ async def give_feedback(
         task_queue=settings.task_queue,
     )
     return {"status": "learning"}
+
+
+@app.post("/tasks/{task_id}/comparisons", dependencies=[Authorized], status_code=201)
+async def create_comparison(task_id: uuid.UUID, client: TemporalClient) -> EmptyComparisonOut:
+    try:
+        async with get_sessionmaker().begin() as session:
+            task = await session.get(Task, task_id)
+            if task is None:
+                raise HTTPException(status_code=404, detail="Task not found")
+            if task.status != TaskStatus.DONE:
+                raise HTTPException(status_code=409, detail="Task is not done")
+            if task.kind == TaskKind.CODE:
+                raise HTTPException(status_code=409, detail="Code tasks have no comparisons")
+            comparison = Comparison(task_id=task_id)
+            session.add(comparison)
+    except IntegrityError as error:
+        raise HTTPException(status_code=409, detail="A comparison is already open") from error
+    run = task_input(task_id)
+    try:
+        await client.start_workflow(
+            ComparisonWorkflow.run,
+            ComparisonInput(
+                comparison_id=comparison.id,
+                task=ComparisonTask.model_validate(task),
+                models=run.models,
+                daily_spend_cap_usd=run.daily_spend_cap_usd,
+            ),
+            id=comparison_workflow_id(task_id, comparison.id),
+            task_queue=get_settings().task_queue,
+        )
+    except RPCError:
+        await fail_comparison(comparison.id)
+        raise
+    return EmptyComparisonOut.model_validate(comparison)
+
+
+@app.post("/comparisons/{comparison_id}/choice", dependencies=[Authorized])
+async def choose(comparison_id: uuid.UUID, body: ChoiceIn) -> DecidedComparisonOut:
+    async with get_sessionmaker().begin() as session:
+        comparison = await session.get(Comparison, comparison_id, with_for_update=True)
+        if comparison is None:
+            raise HTTPException(status_code=404, detail="Comparison not found")
+        if comparison.status != ComparisonStatus.READY:
+            raise HTTPException(status_code=409, detail=f"Comparison is {comparison.status}")
+        comparison.status = ComparisonStatus.DECIDED
+        comparison.choice = body.choice
+        comparison.decided_at = datetime.now(UTC)
+    return DecidedComparisonOut.model_validate(comparison)
 
 
 @app.post("/waitlist", dependencies=[Authorized], status_code=202)

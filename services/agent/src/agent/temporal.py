@@ -12,10 +12,17 @@ from temporalio.openai_agents import (
 from temporalio.worker import Worker
 
 from agent.activities import ACTIVITIES, RETRY_POLICY, gateway_client
+from agent.comparisons import COMPARISON_ACTIVITIES
 from agent.config import Settings
 from agent.router import choose_worker_model
 from agent.specialists import SPECIALIST_ACTIVITIES
-from agent.workflows import GoalWorkflow, ImproveWorkflow, LearnWorkflow, TaskWorkflow
+from agent.workflows import (
+    ComparisonWorkflow,
+    GoalWorkflow,
+    ImproveWorkflow,
+    LearnWorkflow,
+    TaskWorkflow,
+)
 
 
 def agents_plugin() -> OpenAIAgentsPlugin:
@@ -45,6 +52,11 @@ def build_worker(client: Client, settings: Settings) -> Worker:
     return Worker(
         client,
         task_queue=settings.task_queue,
-        workflows=[TaskWorkflow, LearnWorkflow, GoalWorkflow, ImproveWorkflow],
-        activities=[*ACTIVITIES, *SPECIALIST_ACTIVITIES, choose_worker_model],
+        workflows=[TaskWorkflow, LearnWorkflow, GoalWorkflow, ImproveWorkflow, ComparisonWorkflow],
+        activities=[
+            *ACTIVITIES,
+            *SPECIALIST_ACTIVITIES,
+            *COMPARISON_ACTIVITIES,
+            choose_worker_model,
+        ],
     )

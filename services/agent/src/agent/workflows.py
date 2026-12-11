@@ -24,7 +24,7 @@ with workflow.unsafe.imports_passed_through():
     from agents.tool_context import ToolContext
     from temporalio.openai_agents.workflow import temporal_sandbox_client
 
-    from agent import activities, evals, router, specialists, team
+    from agent import activities, comparisons, evals, router, specialists, team
     from agent.models import (
         AgentStatus,
         ApprovalReason,
@@ -40,9 +40,11 @@ with workflow.unsafe.imports_passed_through():
         AgentProposal,
         AgentSpec,
         AgentStatusInput,
+        AlternativeInput,
         ApprovalInput,
         ApprovalNotice,
         CodeResult,
+        ComparisonInput,
         Decision,
         EventInput,
         GoalTaskInput,
@@ -62,6 +64,7 @@ with workflow.unsafe.imports_passed_through():
     )
 
 MAX_ATTEMPTS = 3
+MAX_TURNS = 20
 # Messages are sent only after review passes, so the reviewer must not ask for proof of sending.
 MESSAGE_WORK_LABEL = (
     "Work (the exact message text. The system DMs it to Eric on Discord as soon as this review "
@@ -136,16 +139,10 @@ class UsageHooks(RunHooks[Any]):
         )
 
 
-class TaskHooks(UsageHooks):
-    def __init__(
-        self,
-        task_id: UUID,
-        check_budget: Callable[[], Awaitable[None]],
-        log: Callable[[str], Awaitable[None]],
-    ) -> None:
+class BudgetHooks(UsageHooks):
+    def __init__(self, task_id: UUID, check_budget: Callable[[], Awaitable[None]]) -> None:
         super().__init__(task_id)
         self._check_budget = check_budget
-        self._log = log
 
     async def on_llm_start(
         self,
@@ -156,11 +153,26 @@ class TaskHooks(UsageHooks):
     ) -> None:
         await self._check_budget()
 
+
+class TaskHooks(BudgetHooks):
+    def __init__(
+        self,
+        task_id: UUID,
+        check_budget: Callable[[], Awaitable[None]],
+        log: Callable[[str], Awaitable[None]],
+    ) -> None:
+        super().__init__(task_id, check_budget)
+        self._log = log
+
     async def on_tool_start(
         self, context: RunContextWrapper[Any], agent: Agent[Any], tool: Tool
     ) -> None:
         arguments = context.tool_arguments if isinstance(context, ToolContext) else ""
         await self._log(f"{agent.name} {tool.name} {arguments}"[:TOOL_LOG_LIMIT])
+
+
+def work_brief(prompt: str, plan_text: str) -> str:
+    return f"Request:\n{prompt}\n\nPlan:\n{plan_text}"
 
 
 def learned_message(entries: list[str]) -> str:
@@ -319,7 +331,7 @@ class TaskWorkflow:
         feedback: str | None,
         pr_url: str | None,
     ) -> tuple[str, str | None]:
-        brief = f"Request:\n{prompt}\n\nPlan:\n{plan_text}"
+        brief = work_brief(prompt, plan_text)
         if feedback:
             brief += f"\n\nReviewer feedback on the last attempt:\n{feedback}"
         models = self._input.models
@@ -493,7 +505,7 @@ class TaskWorkflow:
         prompt: str,
         output_type: type[T],
         run_config: RunConfig | None = None,
-        max_turns: int = 20,
+        max_turns: int = MAX_TURNS,
     ) -> T:
         if workflow.patched(USAGE_PER_MODEL_CALL):
             hooks = TaskHooks(
@@ -604,3 +616,45 @@ class ImproveWorkflow:
         await workflow.execute_child_workflow(
             TaskWorkflow.run, task, id=task_workflow_id(task.task_id)
         )
+
+
+@workflow.defn
+class ComparisonWorkflow:
+    @workflow.run
+    async def run(self, input: ComparisonInput) -> None:
+        self._input = input
+        try:
+            alternative = await self._rerun()
+            await run_activity(
+                comparisons.save_alternative,
+                AlternativeInput(comparison_id=input.comparison_id, alternative=alternative),
+            )
+        except Exception as error:
+            await run_activity(comparisons.fail_comparison, input.comparison_id)
+            raise ApplicationError(f"Comparison failed: {error}", non_retryable=True) from error
+
+    async def _rerun(self) -> str:
+        task = self._input.task
+        models = self._input.models
+        # Tasks from before the model router saved no worker model and ran on the default.
+        model = task.worker_model or models.worker
+        profile = await run_activity(activities.load_profile)
+        match task.kind:
+            case TaskKind.RESEARCH:
+                worker = team.researcher(model, models.reviewer, profile, workflow.now().date())
+            case TaskKind.MESSAGE:
+                worker = team.messenger(model, models.reviewer, profile)
+            case _:
+                assert_never(task.kind)
+        result = await Runner.run(
+            worker,
+            work_brief(task.prompt, task.plan),
+            max_turns=MAX_TURNS,
+            hooks=BudgetHooks(task.id, self._check_budget),
+        )
+        return result.final_output_as(str, raise_if_incorrect_type=True)
+
+    async def _check_budget(self) -> None:
+        spent = await run_activity(activities.spend_today)
+        if spent >= self._input.daily_spend_cap_usd:
+            raise ApplicationError("Stopped at the daily spend cap", non_retryable=True)

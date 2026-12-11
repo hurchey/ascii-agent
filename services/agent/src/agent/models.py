@@ -66,6 +66,19 @@ class AgentStatus(StrEnum):
     RETIRED = "retired"
 
 
+class ComparisonStatus(StrEnum):
+    GENERATING = "generating"
+    READY = "ready"
+    DECIDED = "decided"
+    FAILED = "failed"
+
+
+class ComparisonChoice(StrEnum):
+    ORIGINAL = "original"
+    ALTERNATIVE = "alternative"
+    SAME = "same"
+
+
 class ProfileSource(StrEnum):
     CONSOLE = "console"
     DISCORD = "discord"
@@ -108,6 +121,9 @@ class Task(Base):
     events: Mapped[list["TaskEvent"]] = relationship(order_by="TaskEvent.id", lazy="raise")
     approvals: Mapped[list["Approval"]] = relationship(order_by="Approval.created_at", lazy="raise")
     grades: Mapped[list["Grade"]] = relationship(order_by="Grade.id", lazy="raise")
+    comparisons: Mapped[list["Comparison"]] = relationship(
+        order_by="Comparison.created_at", lazy="raise"
+    )
 
 
 class TaskEvent(Base):
@@ -158,6 +174,38 @@ class Grade(Base):
     feedback: Mapped[str]
     activity_key: Mapped[str | None] = mapped_column(unique=True)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class Comparison(Base):
+    __tablename__ = "comparisons"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('generating', 'failed') OR alternative IS NOT NULL",
+            name="alternative_when_ready",
+        ),
+        CheckConstraint("(status = 'decided') = (choice IS NOT NULL)", name="choice_when_decided"),
+        Index(
+            "one_open_comparison_per_task",
+            "task_id",
+            unique=True,
+            postgresql_where=text("status IN ('generating', 'ready')"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    task_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"))
+    alternative: Mapped[str | None]
+    status: Mapped[ComparisonStatus] = mapped_column(
+        _text_enum(ComparisonStatus), default=ComparisonStatus.GENERATING
+    )
+    choice: Mapped[ComparisonChoice | None] = mapped_column(_text_enum(ComparisonChoice))
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    decided_at: Mapped[datetime | None]
+
+    @property
+    def alternative_first(self) -> bool:
+        # The last bit of a uuid4 is random, so the order is random but fixed per comparison.
+        return self.id.int % 2 == 1
 
 
 class ModelCall(Base):

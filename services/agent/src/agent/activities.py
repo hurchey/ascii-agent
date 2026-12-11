@@ -34,7 +34,6 @@ from agent.models import (
 )
 from agent.schemas import (
     PASS_SCORE,
-    TASK_WORKFLOW_PREFIX,
     ApprovalInput,
     ApprovalNotice,
     Decision,
@@ -50,6 +49,7 @@ from agent.schemas import (
     TeamModels,
     UsageInput,
     WorkflowInput,
+    workflow_task_id,
 )
 
 GATEWAY_URL = "https://ai-gateway.vercel.sh/v1"
@@ -401,7 +401,7 @@ async def web_search(query: str) -> str:
     # Every attempt pays for its own search, so each one records its usage.
     await save_model_call(
         UsageInput(
-            task_id=UUID(workflow_id.removeprefix(TASK_WORKFLOW_PREFIX)),
+            task_id=workflow_task_id(workflow_id),
             model=model,
             input_tokens=response.usage.prompt_tokens,
             output_tokens=response.usage.completion_tokens,
