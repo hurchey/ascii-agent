@@ -82,6 +82,41 @@ export const zFeedbackIn = z.object({
 });
 
 /**
+ * GoalCreate
+ */
+export const zGoalCreate = z.object({
+    prompt: z.string().min(1).max(10000),
+    schedule: z.string().min(1).max(200)
+});
+
+/**
+ * GoalStatus
+ */
+export const zGoalStatus = z.enum([
+    'active',
+    'paused',
+    'done'
+]);
+
+/**
+ * GoalOut
+ */
+export const zGoalOut = z.object({
+    id: z.uuid(),
+    prompt: z.string(),
+    schedule: z.string(),
+    status: zGoalStatus,
+    created_at: z.iso.datetime()
+});
+
+/**
+ * GoalUpdate
+ */
+export const zGoalUpdate = z.object({
+    status: zGoalStatus
+});
+
+/**
  * Grader
  */
 export const zGrader = z.enum(['reviewer', 'human']);
@@ -142,7 +177,11 @@ export const zAgentDefinitionOut = z.object({
 /**
  * TaskSource
  */
-export const zTaskSource = z.enum(['console', 'discord']);
+export const zTaskSource = z.enum([
+    'console',
+    'discord',
+    'goal'
+]);
 
 /**
  * TaskCreate
@@ -195,6 +234,18 @@ export const zTaskSummary = z.object({
     kind: zTaskKind.nullable(),
     pr_url: z.string().nullable(),
     created_at: z.iso.datetime()
+});
+
+/**
+ * GoalDetail
+ */
+export const zGoalDetail = z.object({
+    id: z.uuid(),
+    prompt: z.string(),
+    schedule: z.string(),
+    status: zGoalStatus,
+    created_at: z.iso.datetime(),
+    tasks: z.array(zTaskSummary)
 });
 
 /**
@@ -313,6 +364,40 @@ export const zGetProfileProfileGetResponse = z.array(zProfileEntryOut);
  * Successful Response
  */
 export const zListAgentsAgentsGetResponse = z.array(zAgentDefinitionOut);
+
+/**
+ * Response List Goals Goals Get
+ *
+ * Successful Response
+ */
+export const zListGoalsGoalsGetResponse = z.array(zGoalOut);
+
+export const zCreateGoalGoalsPostBody = zGoalCreate;
+
+/**
+ * Successful Response
+ */
+export const zCreateGoalGoalsPostResponse = zGoalOut;
+
+export const zGetGoalGoalsGoalIdGetPath = z.object({
+    goal_id: z.uuid()
+});
+
+/**
+ * Successful Response
+ */
+export const zGetGoalGoalsGoalIdGetResponse = zGoalDetail;
+
+export const zUpdateGoalGoalsGoalIdPatchBody = zGoalUpdate;
+
+export const zUpdateGoalGoalsGoalIdPatchPath = z.object({
+    goal_id: z.uuid()
+});
+
+/**
+ * Successful Response
+ */
+export const zUpdateGoalGoalsGoalIdPatchResponse = zGoalOut;
 
 export const zStreamEventsTasksTaskIdEventsGetPath = z.object({
     task_id: z.uuid()

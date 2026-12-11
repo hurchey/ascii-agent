@@ -2,15 +2,18 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { AsciiHeading } from "@/components/ascii/ascii-heading";
+import { Button } from "@/components/ascii/button";
 import { Loading, Page, Section } from "@/components/ascii/page";
 import { PromptInput } from "@/components/ascii/prompt-input";
 import { TextLink } from "@/components/ascii/text-link";
 import { SignOutButton } from "@/components/console/auth-buttons";
-import { Status } from "@/components/console/status";
-import { getProfile, listAgents, listTasks } from "@/lib/agent-api";
+import { GoalStatusLabel } from "@/components/console/status";
+import { TaskList } from "@/components/console/task-list";
+import { getProfile, listAgents, listGoals, listTasks } from "@/lib/agent-api";
 import type { AgentStatus, ProfileSource } from "@/lib/api/generated";
 import { requireOwner } from "@/lib/session";
-import { createTaskAction } from "./actions";
+import { createGoalAction, createTaskAction } from "./actions";
+import { GoalButtons } from "./goal-buttons";
 
 export const metadata: Metadata = {
   title: "console | ascii-agent",
@@ -30,7 +33,7 @@ const AGENT_STATUS_CLASS: Record<AgentStatus, string> = {
   retired: "text-dim",
 };
 
-export default function ConsolePage() {
+export default function ConsolePage({ searchParams }: PageProps<"/console">) {
   return (
     <Page scene="CONSOLE">
       <header className="flex items-end justify-between gap-col">
@@ -49,7 +52,12 @@ export default function ConsolePage() {
       </Section>
       <Section title="Tasks">
         <Suspense fallback={<Loading />}>
-          <TaskList />
+          <Tasks />
+        </Suspense>
+      </Section>
+      <Section title="Goals">
+        <Suspense fallback={<Loading />}>
+          <Goals searchParams={searchParams} />
         </Suspense>
       </Section>
       <Section title="Agents">
@@ -113,25 +121,56 @@ async function AgentList() {
   );
 }
 
-async function TaskList() {
+async function Tasks() {
   await requireOwner();
-  const tasks = await listTasks();
-  if (tasks.length === 0) return <p className="text-dim">no tasks yet</p>;
+  return <TaskList tasks={await listTasks()} />;
+}
+
+async function Goals({ searchParams }: Pick<PageProps<"/console">, "searchParams">) {
+  await requireOwner();
+  const [{ invalid }, goals] = await Promise.all([searchParams, listGoals()]);
   return (
-    <ul>
-      {tasks.map((task) => (
-        <li key={task.id}>
-          <Link
-            href={`/console/tasks/${task.id}`}
-            className="flex gap-col hover:bg-fg hover:text-bg"
-          >
-            <span className="w-[20ch] shrink-0">
-              <Status status={task.status} />
-            </span>
-            <span className="truncate">{task.prompt}</span>
-          </Link>
-        </li>
-      ))}
-    </ul>
+    <>
+      <form action={createGoalAction} className="flex flex-col">
+        <PromptInput
+          name="prompt"
+          aria-label="Goal"
+          placeholder="describe work to repeat..."
+          required
+        />
+        <PromptInput
+          name="schedule"
+          aria-label="Schedule"
+          placeholder="cron schedule, e.g. CRON_TZ=America/Los_Angeles 0 9 * * 1"
+          required
+        />
+        <div className="mt-row">
+          <Button type="submit" variant="primary">
+            add goal
+          </Button>
+        </div>
+      </form>
+      {invalid === "schedule" && (
+        <p role="alert" className="mt-row text-error">
+          Temporal didn&apos;t accept that schedule. Use a cron string such as 0 9 * * 1.
+        </p>
+      )}
+      <ul className="mt-row">
+        {goals.map((goal) => (
+          <li key={goal.id} className="flex gap-col">
+            <Link
+              href={`/console/goals/${goal.id}`}
+              className="flex min-w-0 flex-1 gap-col hover:bg-fg hover:text-bg"
+            >
+              <span className="w-[10ch] shrink-0">
+                <GoalStatusLabel status={goal.status} />
+              </span>
+              <span className="truncate">{goal.prompt}</span>
+            </Link>
+            <GoalButtons goalId={goal.id} status={goal.status} />
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }

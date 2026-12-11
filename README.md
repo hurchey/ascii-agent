@@ -53,7 +53,10 @@ See [docs/architecture.md](docs/architecture.md) for how the parts fit together.
   - [x] Main agent with one coder or researcher worker and a reviewer model
   - [x] Discord approvals and commands
   - [x] Task history with grades, and the personal profile
-- [ ] Phase 2: goals and the autonomous loop
+- [x] Phase 2: goals and the autonomous loop
+  - [x] Goals that run a task on a cron schedule through Temporal Schedules
+  - [x] Pause, resume, and finish goals from the console, with each goal's runs
+  - [x] Daily spend cap raised to $20
 - [x] Phase 3: main agent creates new agents, with evals and a model router
   - [x] Specialist agents the planner proposes, approved on Discord or in the console
   - [x] An eval the reviewer scores before a new agent goes live
@@ -113,7 +116,7 @@ uv run python -m agent.finetune status <job id>
 
 ## Status
 
-Building phase 2.
+Building phase 4.
 
 ## License
 

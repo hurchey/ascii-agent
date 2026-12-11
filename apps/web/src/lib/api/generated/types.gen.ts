@@ -124,6 +124,82 @@ export type FeedbackIn = {
 };
 
 /**
+ * GoalCreate
+ */
+export type GoalCreate = {
+    /**
+     * Prompt
+     */
+    prompt: string;
+    /**
+     * Schedule
+     */
+    schedule: string;
+};
+
+/**
+ * GoalDetail
+ */
+export type GoalDetail = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Prompt
+     */
+    prompt: string;
+    /**
+     * Schedule
+     */
+    schedule: string;
+    status: GoalStatus;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Tasks
+     */
+    tasks: Array<TaskSummary>;
+};
+
+/**
+ * GoalOut
+ */
+export type GoalOut = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Prompt
+     */
+    prompt: string;
+    /**
+     * Schedule
+     */
+    schedule: string;
+    status: GoalStatus;
+    /**
+     * Created At
+     */
+    created_at: string;
+};
+
+/**
+ * GoalStatus
+ */
+export type GoalStatus = 'active' | 'paused' | 'done';
+
+/**
+ * GoalUpdate
+ */
+export type GoalUpdate = {
+    status: GoalStatus;
+};
+
+/**
  * GradeOut
  */
 export type GradeOut = {
@@ -264,7 +340,7 @@ export type TaskKind = 'code' | 'research';
 /**
  * TaskSource
  */
-export type TaskSource = 'console' | 'discord';
+export type TaskSource = 'console' | 'discord' | 'goal';
 
 /**
  * TaskStatus
@@ -570,6 +646,109 @@ export type ListAgentsAgentsGetResponses = {
 };
 
 export type ListAgentsAgentsGetResponse = ListAgentsAgentsGetResponses[keyof ListAgentsAgentsGetResponses];
+
+export type ListGoalsGoalsGetData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/goals';
+};
+
+export type ListGoalsGoalsGetResponses = {
+    /**
+     * Response List Goals Goals Get
+     *
+     * Successful Response
+     */
+    200: Array<GoalOut>;
+};
+
+export type ListGoalsGoalsGetResponse = ListGoalsGoalsGetResponses[keyof ListGoalsGoalsGetResponses];
+
+export type CreateGoalGoalsPostData = {
+    body: GoalCreate;
+    path?: never;
+    query?: never;
+    url: '/goals';
+};
+
+export type CreateGoalGoalsPostErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type CreateGoalGoalsPostError = CreateGoalGoalsPostErrors[keyof CreateGoalGoalsPostErrors];
+
+export type CreateGoalGoalsPostResponses = {
+    /**
+     * Successful Response
+     */
+    201: GoalOut;
+};
+
+export type CreateGoalGoalsPostResponse = CreateGoalGoalsPostResponses[keyof CreateGoalGoalsPostResponses];
+
+export type GetGoalGoalsGoalIdGetData = {
+    body?: never;
+    path: {
+        /**
+         * Goal Id
+         */
+        goal_id: string;
+    };
+    query?: never;
+    url: '/goals/{goal_id}';
+};
+
+export type GetGoalGoalsGoalIdGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GetGoalGoalsGoalIdGetError = GetGoalGoalsGoalIdGetErrors[keyof GetGoalGoalsGoalIdGetErrors];
+
+export type GetGoalGoalsGoalIdGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: GoalDetail;
+};
+
+export type GetGoalGoalsGoalIdGetResponse = GetGoalGoalsGoalIdGetResponses[keyof GetGoalGoalsGoalIdGetResponses];
+
+export type UpdateGoalGoalsGoalIdPatchData = {
+    body: GoalUpdate;
+    path: {
+        /**
+         * Goal Id
+         */
+        goal_id: string;
+    };
+    query?: never;
+    url: '/goals/{goal_id}';
+};
+
+export type UpdateGoalGoalsGoalIdPatchErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type UpdateGoalGoalsGoalIdPatchError = UpdateGoalGoalsGoalIdPatchErrors[keyof UpdateGoalGoalsGoalIdPatchErrors];
+
+export type UpdateGoalGoalsGoalIdPatchResponses = {
+    /**
+     * Successful Response
+     */
+    200: GoalOut;
+};
+
+export type UpdateGoalGoalsGoalIdPatchResponse = UpdateGoalGoalsGoalIdPatchResponses[keyof UpdateGoalGoalsGoalIdPatchResponses];
 
 export type StreamEventsTasksTaskIdEventsGetData = {
     body?: never;

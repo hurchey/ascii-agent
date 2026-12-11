@@ -15,7 +15,7 @@ from agent.activities import ACTIVITIES, RETRY_POLICY, gateway_client
 from agent.config import Settings
 from agent.router import choose_worker_model
 from agent.specialists import SPECIALIST_ACTIVITIES
-from agent.workflows import LearnWorkflow, TaskWorkflow
+from agent.workflows import GoalWorkflow, LearnWorkflow, TaskWorkflow
 
 
 def agents_plugin() -> OpenAIAgentsPlugin:
@@ -45,6 +45,6 @@ def build_worker(client: Client, settings: Settings) -> Worker:
     return Worker(
         client,
         task_queue=settings.task_queue,
-        workflows=[TaskWorkflow, LearnWorkflow],
+        workflows=[TaskWorkflow, LearnWorkflow, GoalWorkflow],
         activities=[*ACTIVITIES, *SPECIALIST_ACTIVITIES, choose_worker_model],
     )

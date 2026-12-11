@@ -10,6 +10,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 class TaskSource(StrEnum):
     CONSOLE = "console"
     DISCORD = "discord"
+    GOAL = "goal"
 
 
 class TaskKind(StrEnum):
@@ -99,6 +100,7 @@ class Task(Base):
     pr_url: Mapped[str | None]
     attempts: Mapped[int] = mapped_column(default=0)
     worker_model: Mapped[str | None]
+    goal_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("goals.id"), index=True)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
     events: Mapped[list["TaskEvent"]] = relationship(order_by="TaskEvent.id", lazy="raise")
@@ -213,3 +215,20 @@ class AgentDefinition(Base):
     )
     task_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("tasks.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class GoalStatus(StrEnum):
+    ACTIVE = "active"
+    PAUSED = "paused"
+    DONE = "done"
+
+
+class Goal(Base):
+    __tablename__ = "goals"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    prompt: Mapped[str]
+    schedule: Mapped[str]
+    status: Mapped[GoalStatus] = mapped_column(_text_enum(GoalStatus), default=GoalStatus.ACTIVE)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    tasks: Mapped[list[Task]] = relationship(order_by=Task.created_at.desc(), lazy="raise")

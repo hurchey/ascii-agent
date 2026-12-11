@@ -20,7 +20,7 @@ class Settings(BaseSettings):
     temporal_namespace: str = "default"
     temporal_api_key: SecretStr | None = None
     task_queue: str = "ascii-agent"
-    daily_spend_cap_usd: float = 5.0
+    daily_spend_cap_usd: float = 20.0
     allowed_repos: list[str] = []
     planner_model: str = "anthropic/claude-sonnet-5.5"
     worker_model: str = "anthropic/claude-sonnet-5.5"

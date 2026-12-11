@@ -20,11 +20,14 @@ from agent.db import get_sessionmaker
 from agent.models import (
     Approval,
     ApprovalStatus,
+    Goal,
+    GoalStatus,
     Grade,
     ModelCall,
     ProfileEntry,
     Task,
     TaskEvent,
+    TaskSource,
 )
 from agent.schemas import (
     TASK_WORKFLOW_PREFIX,
@@ -32,12 +35,15 @@ from agent.schemas import (
     ApprovalNotice,
     Decision,
     EventInput,
+    GoalTaskInput,
     GradeInput,
     ProfileEntriesInput,
     PullRequestInput,
     TaskSnapshot,
     TaskUpdate,
+    TeamModels,
     UsageInput,
+    WorkflowInput,
 )
 
 GATEWAY_URL = "https://ai-gateway.vercel.sh/v1"
@@ -103,6 +109,36 @@ async def insert_once(statement: Insert) -> None:
     # A retry after the commit landed would insert the same rows again.
     async with get_sessionmaker().begin() as session:
         await session.execute(statement.on_conflict_do_nothing(index_elements=["activity_key"]))
+
+
+def task_input(task_id: UUID) -> WorkflowInput:
+    settings = get_settings()
+    return WorkflowInput(
+        task_id=task_id,
+        models=TeamModels(
+            planner=settings.planner_model,
+            worker=settings.worker_model,
+            reviewer=settings.reviewer_model,
+            learner=settings.cheap_model,
+        ),
+        daily_spend_cap_usd=settings.daily_spend_cap_usd,
+        allowed_repos=settings.allowed_repos,
+    )
+
+
+@activity.defn
+async def create_goal_task(request: GoalTaskInput) -> WorkflowInput | None:
+    async with get_sessionmaker().begin() as session:
+        goal = await session.get_one(Goal, request.goal_id)
+        # Temporal runs a manually triggered schedule even while it is paused.
+        if goal.status != GoalStatus.ACTIVE:
+            return None
+        await session.execute(
+            insert(Task)
+            .values(id=request.task_id, prompt=goal.prompt, source=TaskSource.GOAL, goal_id=goal.id)
+            .on_conflict_do_nothing(index_elements=[Task.id])
+        )
+    return task_input(request.task_id)
 
 
 @activity.defn
@@ -349,6 +385,7 @@ async def merge_pull_request(pr_url: str) -> None:
 
 
 ACTIVITIES = [
+    create_goal_task,
     get_task,
     update_task,
     add_event,
