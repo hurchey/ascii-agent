@@ -18,7 +18,7 @@ Built in public.
 - Public landing page: an ASCII "frontier lab" home page that introduces the project.
 - Private console: a terminal UI behind GitHub login where I send tasks, watch agents work live, and browse past tasks and results.
 - Main agent: plans each task, hands it to a coder, a researcher, or a specialist agent it created, picks a cheap or strong model for the work, and has a different model review the result.
-- Discord bot: sends me approval requests with Approve and Reject buttons, and takes quick commands like `/task` and `/status`.
+- Discord bot: sends me approval requests with Approve and Reject buttons, and takes quick commands like `/task` and `/status`. `/say` shows me a private preview, then posts the message as the bot in that chat when I press send.
 - Personal model: a profile of my preferences that every agent uses, and later a fine-tuned model that writes and judges like me.
 
 ## ASCII style

@@ -16,6 +16,9 @@ APPROVE = "approve"
 REJECT = "reject"
 ADMIT = "admit"
 DENY = "deny"
+SEND = "send"
+CANCEL = "cancel"
+EPHEMERAL = 64
 
 
 class InteractionType(IntEnum):
@@ -49,9 +52,15 @@ class InteractionData(BaseModel):
     options: list[CommandOption] = []
 
 
+class InteractionMessage(BaseModel):
+    content: str
+
+
 class Interaction(BaseModel):
     type: InteractionType
+    token: str
     data: InteractionData | None = None
+    message: InteractionMessage | None = None
     user: DiscordUser | None = None
     member: DiscordMember | None = None
 
@@ -108,6 +117,36 @@ async def send_owner_dm(content: str, buttons: list[dict[str, object]]) -> None:
         message.raise_for_status()
 
 
+def say_preview(text: str) -> dict[str, object]:
+    return {
+        "type": ResponseType.CHANNEL_MESSAGE,
+        "data": {
+            "content": text,
+            "flags": EPHEMERAL,
+            "allowed_mentions": {"parse": []},
+            "components": [
+                {
+                    "type": 1,
+                    "components": [
+                        {"type": 2, "style": 3, "label": "send", "custom_id": SEND},
+                        {"type": 2, "style": 2, "label": "cancel", "custom_id": CANCEL},
+                    ],
+                }
+            ],
+        },
+    }
+
+
+async def post_followup(token: str, content: str) -> None:
+    application_id = get_settings().discord_application_id
+    async with httpx.AsyncClient(base_url=DISCORD_API) as client:
+        response = await client.post(
+            f"/webhooks/{application_id}/{token}",
+            json={"content": content, "allowed_mentions": {"parse": []}},
+        )
+        response.raise_for_status()
+
+
 async def send_approval_dm(approval_id: UUID, task_id: UUID, summary: str) -> None:
     buttons = decision_buttons(f"{APPROVE}:{approval_id}", f"{REJECT}:{approval_id}")
     buttons.append({"type": 2, "style": 5, "label": "open in console", "url": task_url(task_id)})
@@ -134,6 +173,21 @@ COMMANDS = [
     {
         "name": "status",
         "description": "Show recent tasks",
+        "integration_types": [0, 1],
+        "contexts": [0, 1, 2],
+    },
+    {
+        "name": "say",
+        "description": "Post a message here as the bot, after a private preview",
+        "options": [
+            {
+                "type": 3,
+                "name": "message",
+                "description": "What to post",
+                "required": True,
+                "max_length": 2000,
+            },
+        ],
         "integration_types": [0, 1],
         "contexts": [0, 1, 2],
     },
