@@ -58,6 +58,10 @@ PAGE_TEXT_LIMIT = 20_000
 MAX_PAGE_BYTES = 2_000_000
 MAX_REDIRECTS = 5
 RETRY_POLICY = RetryPolicy(maximum_attempts=5)
+GOAL_RUN_NOTE = (
+    "(This is one scheduled run of a recurring goal. The schedule already repeats it, "
+    "so do only what this run needs and set up no schedule.)"
+)
 RATING_EXAMPLES = 10
 RATING_TEXT_LIMIT = 500
 IMPROVE_REPO = "hurchey/ascii-agent"
@@ -151,10 +155,19 @@ async def create_goal_task(request: GoalTaskInput) -> WorkflowInput | None:
             return None
         await session.execute(
             insert(Task)
-            .values(id=request.task_id, prompt=goal.prompt, source=TaskSource.GOAL, goal_id=goal.id)
+            .values(
+                id=request.task_id,
+                prompt=goal_run_prompt(goal.prompt),
+                source=TaskSource.GOAL,
+                goal_id=goal.id,
+            )
             .on_conflict_do_nothing(index_elements=[Task.id])
         )
     return task_input(request.task_id)
+
+
+def goal_run_prompt(goal_prompt: str) -> str:
+    return f"{goal_prompt}\n\n{GOAL_RUN_NOTE}"
 
 
 def files_outside_scope(diff: str) -> list[str]:

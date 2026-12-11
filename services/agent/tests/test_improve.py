@@ -1,4 +1,9 @@
-from agent.activities import files_outside_scope, improvement_prompt
+from agent.activities import (
+    GOAL_RUN_NOTE,
+    files_outside_scope,
+    goal_run_prompt,
+    improvement_prompt,
+)
 from agent.schemas import ImprovementFeedback
 
 DIFF = """diff --git a/services/agent/src/agent/team.py b/services/agent/src/agent/team.py
@@ -44,3 +49,10 @@ def test_prompt_targets_the_repo_and_quotes_each_rating() -> None:
         in prompt
     )
     assert "Plan: Edit README.md\nRating: 3/5. Eric said: Wrong file." in prompt
+
+
+def test_goal_run_prompt_keeps_the_goal_first_and_scopes_it_to_one_run() -> None:
+    prompt = goal_run_prompt("Send me a good morning text every day at 9:00 AM.")
+
+    assert prompt.startswith("Send me a good morning text every day at 9:00 AM.\n\n")
+    assert prompt.endswith(GOAL_RUN_NOTE)
