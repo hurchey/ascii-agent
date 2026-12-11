@@ -205,20 +205,35 @@ def commit(sha: str, message: str, login: str = "hurchey", parents: int = 1) -> 
     }
 
 
-def pull(login: str, body: str | None) -> dict[str, Any]:
-    return {"user": {"login": login}, "title": "Add weekly summary", "body": body}
+BEFORE_AGENTS = "2026-03-01T09:00:00Z"
+AFTER_AGENTS = "2026-11-20T09:00:00Z"
 
 
-def comment(login: str, body: str) -> dict[str, Any]:
-    return {"user": {"login": login}, "path": "src/notes.py", "body": body, "diff_hunk": DIFF}
+def pull(login: str, body: str | None, created: str = BEFORE_AGENTS) -> dict[str, Any]:
+    return {
+        "user": {"login": login},
+        "title": "Add weekly summary",
+        "body": body,
+        "created_at": created,
+    }
+
+
+def comment(login: str, body: str, created: str = BEFORE_AGENTS) -> dict[str, Any]:
+    return {
+        "user": {"login": login},
+        "path": "src/notes.py",
+        "body": body,
+        "diff_hunk": DIFF,
+        "created_at": created,
+    }
 
 
 GITHUB: dict[str, Any] = {
     "/user/repos": [
-        {"full_name": "hurchey/notes"},
-        {"full_name": "hurchey/empty"},
-        {"full_name": "hurchey/ascii-agent"},
-        {"full_name": "hurchey/ascii-agent-playground"},
+        {"full_name": "hurchey/notes", "created_at": BEFORE_AGENTS},
+        {"full_name": "hurchey/empty", "created_at": BEFORE_AGENTS},
+        {"full_name": "hurchey/prediq", "created_at": "2026-11-16T09:00:00Z"},
+        {"full_name": "hurchey/ascii-agent", "created_at": "2026-11-27T09:00:00Z"},
     ],
     f"{NOTES}/commits": [
         commit("c1", COMMIT),
@@ -237,23 +252,25 @@ GITHUB: dict[str, Any] = {
         pull("hurchey", None),
         pull("hurchey", "Splits the parser.\n\nGenerated with [Claude Code](https://claude.ai)"),
         pull("dependabot[bot]", "Bumps httpx from 0.28.0 to 0.29.0."),
+        pull("hurchey", "A long description an agent wrote after November.", AFTER_AGENTS),
     ],
     f"{NOTES}/pulls/comments": [
         comment("hurchey", COMMENT),
         comment("hurchey", "```suggestion\nreturn summary()\n```"),
         comment("octocat", "Looks good to me, ship it."),
+        comment("hurchey", "A long review comment from after November.", AFTER_AGENTS),
     ],
     "/repos/hurchey/empty/pulls": [],
     "/repos/hurchey/empty/pulls/comments": [],
 }
 
 
-def fake_github(routes: dict[str, Any]) -> tuple[httpx.AsyncClient, list[str]]:
-    paths: list[str] = []
+def fake_github(routes: dict[str, Any]) -> tuple[httpx.AsyncClient, list[httpx.Request]]:
+    requests: list[httpx.Request] = []
 
     def handle(request: httpx.Request) -> httpx.Response:
         path = request.url.path
-        paths.append(path)
+        requests.append(request)
         if path == "/repos/hurchey/empty/commits":
             return httpx.Response(409, json={"message": "Git Repository is empty."})
         if request.url.params.get("page") == "2":
@@ -264,7 +281,7 @@ def fake_github(routes: dict[str, Any]) -> tuple[httpx.AsyncClient, list[str]]:
         return httpx.Response(200, json=routes[path], headers=headers)
 
     transport = httpx.MockTransport(handle)
-    return httpx.AsyncClient(base_url=finetune.GITHUB_API, transport=transport), paths
+    return httpx.AsyncClient(base_url=finetune.GITHUB_API, transport=transport), requests
 
 
 async def test_github_export_keeps_only_erics_own_writing(
@@ -303,15 +320,24 @@ async def test_github_export_keeps_only_erics_own_writing(
     ]
     out = capsys.readouterr().out
     assert "added 1 commit messages, 1 pull request descriptions, and 1 review comments" in out
-    assert "skipped 2 agent, 1 code, 1 duplicate, 1 merge, 3 not mine, 3 trivial" in out
+    assert (
+        "skipped 2 agent, 2 agent era, 1 code, 1 duplicate, 1 merge, 3 not mine, 3 trivial" in out
+    )
 
 
-async def test_github_export_skips_agent_repos() -> None:
-    client, paths = fake_github(GITHUB)
+async def test_github_export_skips_repos_created_after_agents() -> None:
+    client, requests = fake_github(GITHUB)
     async with client:
         await finetune.github_writing(client)
 
-    assert not [path for path in paths if path.startswith("/repos/hurchey/ascii-agent")]
+    paths = [request.url.path for request in requests]
+    assert not [
+        path
+        for path in paths
+        if path.startswith(("/repos/hurchey/prediq", "/repos/hurchey/ascii-agent"))
+    ]
+    commit_lists = [r for r in requests if r.url.path == f"{NOTES}/commits"]
+    assert commit_lists[0].url.params["until"] == "2026-11-15T00:00:00Z"
 
 
 async def test_github_export_never_writes_diffs(tmp_path: Path) -> None:

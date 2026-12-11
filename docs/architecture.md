@@ -197,7 +197,7 @@ The console and Discord buttons send no approval notes yet, so approval notes ad
 - It reads the 200 most recent of each per repo and stops with a message if GitHub's rate limit is hit. Nothing is written in that case.
 - It never reads diffs, patches, or file contents. Text with a code block is skipped, because suggestions quote code.
 - It skips merge commits, other people's text, bots, text under 15 characters, GitHub's default browser commit messages such as "Update README.md", and exact duplicates.
-- Coding agents commit and open pull requests as me. It skips `hurchey/ascii-agent` and `hurchey/ascii-agent-playground`, and any text with an AI `Co-authored-by:` trailer or a "Generated with" marker. Agent text without those markers still gets through.
+- Coding agents commit and open pull requests as me. It only reads text written before 15 November 2026, when I started using them, and skips repos created after that date. It also skips any text with an AI `Co-authored-by:` trailer or a "Generated with" marker. Agent text from before that date without those markers still gets through.
 
 ### Training
 
