@@ -65,6 +65,7 @@ from agent.workflows import LearnWorkflow, TaskWorkflow
 FINISHED = {TaskStatus.DONE, TaskStatus.FAILED}
 POLL_SECONDS = 1.0
 DUPLICATE_WINDOW = timedelta(seconds=10)
+REVIEW_LIMIT = 50
 
 
 @asynccontextmanager
@@ -147,6 +148,12 @@ class GradeOut(OrmModel):
     score: int
     passed: bool
     feedback: str
+
+
+class ReviewOut(BaseModel):
+    task_id: uuid.UUID
+    task_prompt: str
+    grade: GradeOut
 
 
 class TaskDetail(TaskSummary):
@@ -383,6 +390,20 @@ async def waitlist_status(email: EmailStr) -> WaitlistStatusOut:
             select(WaitlistEntry.status).where(WaitlistEntry.email == email.lower())
         )
     return WaitlistStatusOut(status=status)
+
+
+@app.get("/reviews", dependencies=[Authorized])
+async def list_reviews() -> list[ReviewOut]:
+    async with get_sessionmaker()() as session:
+        rows = await session.execute(
+            select(Grade, Task.prompt).join(Task).order_by(Grade.id.desc()).limit(REVIEW_LIMIT)
+        )
+        return [
+            ReviewOut(
+                task_id=grade.task_id, task_prompt=prompt, grade=GradeOut.model_validate(grade)
+            )
+            for grade, prompt in rows.tuples()
+        ]
 
 
 @app.get("/profile", dependencies=[Authorized])
