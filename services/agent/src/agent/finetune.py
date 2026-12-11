@@ -20,7 +20,7 @@ from sqlalchemy.orm import selectinload
 
 from agent.config import get_settings
 from agent.db import get_sessionmaker
-from agent.models import Approval, ApprovalStatus, Grade, Grader, Task, TaskKind
+from agent.models import Approval, ApprovalStatus, Grade, Grader, Task, TaskKind, TaskSource
 
 TOGETHER_API = "https://api.together.ai/v1"
 BASE_MODEL = "meta-llama/Meta-Llama-3.1-8B-Instruct-Reference"
@@ -78,6 +78,11 @@ def owner_grade(task: Task) -> Grade | None:
     return next((grade for grade in task.grades if grade.grader == Grader.HUMAN), None)
 
 
+def written_for_task(task: Task) -> bool:
+    # A goal reuses its prompt on every run, so goal tasks would repeat the same writing.
+    return task.source != TaskSource.GOAL
+
+
 def decision(approval: Approval) -> tuple[str, str] | None:
     status = approval.status
     match status:
@@ -108,7 +113,8 @@ def sft_examples(tasks: Iterable[Task]) -> list[SftExample]:
     # learner never sees them.
     examples = []
     for task in tasks:
-        examples.append(sft(task_request(task.kind), task.prompt))
+        if written_for_task(task):
+            examples.append(sft(task_request(task.kind), task.prompt))
         grade = owner_grade(task)
         if grade is not None and grade.feedback:
             examples.append(sft(grade_request(task), f"{grade.score}/5. {grade.feedback}"))
@@ -132,7 +138,11 @@ def approval_pairs(tasks: Iterable[Task]) -> list[PreferencePair]:
 
 
 def grade_pairs(tasks: Iterable[Task]) -> list[PreferencePair]:
-    graded = [(task, grade) for task in tasks if (grade := owner_grade(task)) is not None]
+    graded = [
+        (task, grade)
+        for task in tasks
+        if written_for_task(task) and (grade := owner_grade(task)) is not None
+    ]
     pairs = []
     for kind in TaskKind:
         liked = [task.prompt for task, grade in graded if task.kind == kind and grade.passed]

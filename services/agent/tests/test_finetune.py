@@ -14,6 +14,7 @@ from agent.models import (
     Grader,
     Task,
     TaskKind,
+    TaskSource,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -136,6 +137,25 @@ def test_export_leaves_out_results_plans_and_reviewer_feedback(tmp_path: Path) -
 
     for name in ("sft.jsonl", "dpo.jsonl"):
         assert WEB not in (tmp_path / name).read_text()
+
+
+def test_export_uses_a_goal_task_for_decisions_but_not_its_repeated_prompt(tmp_path: Path) -> None:
+    goal_task = task(
+        "Update dependencies.",
+        TaskKind.CODE,
+        [grade(Grader.HUMAN, 2, "Too many at once.")],
+        [approval(ApprovalReason.MERGE_PR, ApprovalStatus.APPROVED)],
+    )
+    goal_task.source = TaskSource.GOAL
+    finetune.write_datasets(tmp_path, [goal_task, TASKS[2]])
+
+    sft = read_jsonl(tmp_path / "sft.jsonl")
+    assert [example["messages"][-1]["content"] for example in sft] == [
+        "2/5. Too many at once.",
+        "Add a test for /health.",
+    ]
+    dpo = read_jsonl(tmp_path / "dpo.jsonl")
+    assert [pair["preferred_output"][0]["content"] for pair in dpo] == ["Approve."]
 
 
 @pytest.mark.parametrize("inside", [REPO_ROOT / "training", REPO_ROOT / "services/agent/../data"])
