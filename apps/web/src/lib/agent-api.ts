@@ -1,12 +1,17 @@
 import "server-only";
 import { z } from "zod";
 import type {
+  GoalDetail,
+  GoalOut,
+  GoalStatus,
   ProfileEntryOut,
   TaskDetail,
   TaskSummary,
   WaitlistStatus,
 } from "@/lib/api/generated";
 import {
+  zGoalDetail,
+  zGoalOut,
   zProfileEntryOut,
   zTaskDetail,
   zTaskSummary,
@@ -14,8 +19,8 @@ import {
 } from "@/lib/api/generated/zod.gen";
 import { env } from "@/lib/env";
 
-async function call(path: string, init?: RequestInit): Promise<Response> {
-  const response = await fetch(`${env.AGENT_API_URL}${path}`, {
+function request(path: string, init?: RequestInit): Promise<Response> {
+  return fetch(`${env.AGENT_API_URL}${path}`, {
     ...init,
     cache: "no-store",
     headers: {
@@ -23,10 +28,17 @@ async function call(path: string, init?: RequestInit): Promise<Response> {
       "Content-Type": "application/json",
     },
   });
+}
+
+async function ensureOk(path: string, response: Response): Promise<Response> {
   if (!response.ok) {
     throw new Error(`Agent API ${path} returned ${response.status}: ${await response.text()}`);
   }
   return response;
+}
+
+async function call(path: string, init?: RequestInit): Promise<Response> {
+  return ensureOk(path, await request(path, init));
 }
 
 export async function listTasks(): Promise<TaskSummary[]> {
@@ -59,6 +71,30 @@ export async function giveFeedback(taskId: string, score: number, feedback: stri
     method: "POST",
     body: JSON.stringify({ score, feedback }),
   });
+}
+
+export async function listGoals(): Promise<GoalOut[]> {
+  const response = await call("/goals");
+  return z.array(zGoalOut).parse(await response.json());
+}
+
+export async function getGoal(id: string): Promise<GoalDetail> {
+  const response = await call(`/goals/${id}`);
+  return zGoalDetail.parse(await response.json());
+}
+
+export async function createGoal(prompt: string, schedule: string): Promise<GoalOut | null> {
+  const response = await request("/goals", {
+    method: "POST",
+    body: JSON.stringify({ prompt, schedule }),
+  });
+  // The form already checks the other fields, so a 422 means Temporal rejected the cron string.
+  if (response.status === 422) return null;
+  return zGoalOut.parse(await (await ensureOk("/goals", response)).json());
+}
+
+export async function setGoalStatus(id: string, status: GoalStatus): Promise<void> {
+  await call(`/goals/${id}`, { method: "PATCH", body: JSON.stringify({ status }) });
 }
 
 export async function getProfile(): Promise<ProfileEntryOut[]> {
