@@ -56,6 +56,11 @@ See [docs/architecture.md](docs/architecture.md) for how the parts fit together.
 - [ ] Phase 2: goals and the autonomous loop
 - [ ] Phase 3: main agent creates new agents, with evals and a model router
 - [ ] Phase 4: fine-tune the personal model
+  - [x] Export my writing and decisions as training data
+  - [x] Train command for SFT then DPO on Together AI
+  - [ ] First training run
+  - [ ] Serve from Modal through AI Gateway Private Inference
+  - [ ] Predict which approvals I'd accept
 - [ ] Phase 5: iMessage
 - [ ] Phase 6: multi-user product
   - [x] Landing page redesign and waitlist
@@ -87,7 +92,19 @@ uv run uvicorn agent.api:app --env-file .env --port 8000
 
 `ALLOWED_REPOS` is a JSON list such as `["hurchey/ascii-agent"]`. Code tasks on any other repo fail. Make `GITHUB_TOKEN` a fine-grained token limited to those repos, and protect their default branches, because the coder holds the token inside the sandbox.
 
+`TOGETHER_API_KEY` is optional. Only the fine-tuning train and status commands need it.
+
 Run the evals with `uv run python -m agent.evals`. They report how often the reviewer agrees with my ratings and run the planner on fixed cases. The planner cases call AI Gateway and cost a few cents.
+
+Fine-tune the personal model with three commands. The directory must be outside the repo.
+
+```sh
+uv run python -m agent.finetune export ~/ascii-agent-training
+uv run python -m agent.finetune train ~/ascii-agent-training
+uv run python -m agent.finetune status <job id>
+```
+
+`export` reads the database and needs no Together key. `train` costs money on Together AI.
 
 `apps/web/.env.development.local` needs `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `OWNER_EMAIL`, `AGENT_API_URL`, `AGENT_API_SECRET`, `GITHUB_CLIENT_ID`, and `GITHUB_CLIENT_SECRET`.
 
