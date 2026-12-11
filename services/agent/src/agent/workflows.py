@@ -46,6 +46,7 @@ with workflow.unsafe.imports_passed_through():
         EventInput,
         GoalTaskInput,
         GradeInput,
+        HumanRating,
         Learning,
         Plan,
         ProfileEntriesInput,
@@ -222,6 +223,9 @@ class TaskWorkflow:
         self._profile = await run_activity(activities.load_profile)
         routed = workflow.patched(AGENT_DEFINITIONS)
         active = await run_activity(specialists.list_active_agents) if routed else []
+        self._ratings: list[HumanRating] = []
+        if workflow.patched("reviewer-ratings"):
+            self._ratings = await run_activity(activities.load_human_ratings)
 
         models = self._input.models
         self._worker_model = models.worker
@@ -422,7 +426,7 @@ class TaskWorkflow:
     async def _evaluate(self, spec: AgentSpec, cases: list[str]) -> bool:
         models = self._input.models
         candidate = specialists.eval_agent(spec, models.reviewer, self._profile)
-        reviewer = team.reviewer(models.reviewer, models.worker, self._profile)
+        reviewer = team.reviewer(models.reviewer, models.worker, self._profile, self._ratings)
         reviews: list[Review] = []
         for case in cases:
             answer = await self._run_agent(candidate, case, str)
@@ -439,7 +443,7 @@ class TaskWorkflow:
         await self._update(status=TaskStatus.REVIEWING)
         models = self._input.models
         review = await self._run_agent(
-            team.reviewer(models.reviewer, models.worker, self._profile),
+            team.reviewer(models.reviewer, models.worker, self._profile, self._ratings),
             f"Request:\n{prompt}\n\nPlan:\n{plan_text}\n\nWork:\n{work}",
             Review,
         )

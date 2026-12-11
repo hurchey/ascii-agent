@@ -4,11 +4,11 @@ import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
-from typing import Annotated, assert_never
+from typing import Annotated, Self, assert_never
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
@@ -176,6 +176,12 @@ class FeedbackIn(BaseModel):
     score: Annotated[int, Field(ge=1, le=5)]
     feedback: Annotated[str, Field(max_length=4_000)] = ""
 
+    @model_validator(mode="after")
+    def explain_low_scores(self) -> Self:
+        if self.score < PASS_SCORE and not self.feedback.strip():
+            raise ValueError(f"Scores below {PASS_SCORE} need feedback")
+        return self
+
 
 class WaitlistIn(BaseModel):
     email: EmailStr
@@ -292,6 +298,19 @@ async def decide(client: Client, approval_id: uuid.UUID, decision: DecisionIn) -
     )
 
 
+def feedback_material(task: Task, body: FeedbackIn) -> str:
+    parts = [
+        f"Eric rated this result {body.score}/5 and said: {body.feedback or '(nothing)'}",
+        f"Request:\n{task.prompt}",
+    ]
+    if task.plan is not None:
+        parts.append(f"Plan:\n{task.plan}")
+    # Research reports can quote fetched web pages, so they never reach the learner.
+    if task.kind == TaskKind.CODE and task.result is not None:
+        parts.append(f"Coder's summary of the change:\n{task.result}")
+    return "\n\n".join(parts)
+
+
 @app.get("/health")
 async def health() -> dict[str, str]:
     return {"status": "ok"}
@@ -353,11 +372,7 @@ async def give_feedback(
         Learning(
             task_id=task.id,
             source=ProfileSource.CONSOLE,
-            # The result can quote fetched web pages, so it never reaches the learner.
-            material=(
-                f"Eric rated this result {body.score}/5 and said: {body.feedback or '(nothing)'}"
-                f"\n\nRequest:\n{task.prompt}"
-            ),
+            material=feedback_material(task, body),
             model=settings.cheap_model,
         ),
         id=f"learn-{uuid.uuid4()}",

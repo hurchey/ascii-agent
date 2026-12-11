@@ -39,6 +39,7 @@ from agent.schemas import (
     EventInput,
     GoalTaskInput,
     GradeInput,
+    HumanRating,
     Plan,
     ProfileUpdate,
     Review,
@@ -88,6 +89,10 @@ class FakeActivities:
 
     @activity.defn(name="load_profile")
     async def load_profile(self) -> list[str]:
+        return []
+
+    @activity.defn(name="load_human_ratings")
+    async def load_human_ratings(self) -> list[HumanRating]:
         return []
 
     @activity.defn(name="update_task")
@@ -148,6 +153,7 @@ class FakeActivities:
             self.create_goal_task,
             self.get_task,
             self.load_profile,
+            self.load_human_ratings,
             self.update_task,
             self.add_event,
             self.spend_today,

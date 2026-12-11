@@ -75,6 +75,13 @@ class Review(BaseModel):
         return self.score >= PASS_SCORE
 
 
+class HumanRating(BaseModel):
+    prompt: str
+    reviewer_score: int
+    human_score: int
+    feedback: str
+
+
 class ProfileUpdate(BaseModel):
     entries: list[str] = Field(description="New lasting preferences, empty if none")
 
