@@ -61,6 +61,7 @@ See [docs/architecture.md](docs/architecture.md) for how the parts fit together.
   - [x] Specialist agents the planner proposes, approved on Discord or in the console
   - [x] An eval the reviewer scores before a new agent goes live
   - [x] A rule-based router that picks the worker model from the plan and the day's spend
+  - [x] Weekly pull requests that adjust agent behavior from my low ratings
 - [ ] Phase 4: fine-tune the personal model
   - [x] Export my writing and decisions as training data
   - [x] Train command for SFT then DPO on Together AI
