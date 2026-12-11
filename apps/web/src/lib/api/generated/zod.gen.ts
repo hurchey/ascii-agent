@@ -43,11 +43,49 @@ export const zApprovalOut = z.object({
 });
 
 /**
+ * ComparisonChoice
+ */
+export const zComparisonChoice = z.enum([
+    'original',
+    'alternative',
+    'same'
+]);
+
+/**
+ * ChoiceIn
+ */
+export const zChoiceIn = z.object({
+    choice: zComparisonChoice
+});
+
+/**
+ * DecidedComparisonOut
+ */
+export const zDecidedComparisonOut = z.object({
+    id: z.uuid(),
+    created_at: z.iso.datetime(),
+    alternative: z.string(),
+    alternative_first: z.boolean(),
+    status: z.literal('decided'),
+    choice: zComparisonChoice,
+    decided_at: z.iso.datetime()
+});
+
+/**
  * DecisionIn
  */
 export const zDecisionIn = z.object({
     approved: z.boolean(),
     note: z.string().nullish()
+});
+
+/**
+ * EmptyComparisonOut
+ */
+export const zEmptyComparisonOut = z.object({
+    id: z.uuid(),
+    created_at: z.iso.datetime(),
+    status: z.enum(['generating', 'failed'])
 });
 
 /**
@@ -155,6 +193,17 @@ export const zProfileEntryOut = z.object({
 });
 
 /**
+ * ReadyComparisonOut
+ */
+export const zReadyComparisonOut = z.object({
+    id: z.uuid(),
+    created_at: z.iso.datetime(),
+    alternative: z.string(),
+    alternative_first: z.boolean(),
+    status: z.literal('ready')
+});
+
+/**
  * ReviewOut
  */
 export const zReviewOut = z.object({
@@ -235,7 +284,12 @@ export const zTaskDetail = z.object({
     worker_model: z.string().nullable(),
     events: z.array(zEventOut),
     approvals: z.array(zApprovalOut),
-    grades: z.array(zGradeOut)
+    grades: z.array(zGradeOut),
+    comparisons: z.array(z.union([
+        zEmptyComparisonOut,
+        zReadyComparisonOut,
+        zDecidedComparisonOut
+    ]))
 });
 
 /**
@@ -346,6 +400,26 @@ export const zGiveFeedbackTasksTaskIdFeedbackPostPath = z.object({
  * Successful Response
  */
 export const zGiveFeedbackTasksTaskIdFeedbackPostResponse = z.record(z.string(), z.string());
+
+export const zCreateComparisonTasksTaskIdComparisonsPostPath = z.object({
+    task_id: z.uuid()
+});
+
+/**
+ * Successful Response
+ */
+export const zCreateComparisonTasksTaskIdComparisonsPostResponse = zEmptyComparisonOut;
+
+export const zChooseComparisonsComparisonIdChoicePostBody = zChoiceIn;
+
+export const zChooseComparisonsComparisonIdChoicePostPath = z.object({
+    comparison_id: z.uuid()
+});
+
+/**
+ * Successful Response
+ */
+export const zChooseComparisonsComparisonIdChoicePostResponse = zDecidedComparisonOut;
 
 export const zJoinWaitlistWaitlistPostBody = zWaitlistIn;
 

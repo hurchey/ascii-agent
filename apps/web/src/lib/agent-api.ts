@@ -2,6 +2,7 @@ import "server-only";
 import { z } from "zod";
 import type {
   AgentDefinitionOut,
+  ComparisonChoice,
   GoalDetail,
   GoalOut,
   GoalStatus,
@@ -74,6 +75,17 @@ export async function giveFeedback(taskId: string, score: number, feedback: stri
   await call(`/tasks/${taskId}/feedback`, {
     method: "POST",
     body: JSON.stringify({ score, feedback }),
+  });
+}
+
+export async function startComparison(taskId: string): Promise<void> {
+  await call(`/tasks/${taskId}/comparisons`, { method: "POST" });
+}
+
+export async function chooseVersion(comparisonId: string, choice: ComparisonChoice): Promise<void> {
+  await call(`/comparisons/${comparisonId}/choice`, {
+    method: "POST",
+    body: JSON.stringify({ choice }),
   });
 }
 
