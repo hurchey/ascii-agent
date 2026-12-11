@@ -7,17 +7,23 @@ from uuid import UUID, uuid4
 
 import pytest
 from temporalio import activity
-from temporalio.client import WorkflowFailureError, WorkflowHandle
+from temporalio.client import (
+    ScheduleActionExecutionStartWorkflow,
+    WorkflowFailureError,
+    WorkflowHandle,
+)
 from temporalio.openai_agents.testing import AgentEnvironment, ResponseBuilders, TestModel
 from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Worker
 
-from agent.models import EventKind, TaskKind, TaskStatus
+from agent.goals import change_schedule, schedule_goal
+from agent.models import EventKind, GoalStatus, TaskKind, TaskStatus
 from agent.schemas import (
     ApprovalInput,
     ApprovalNotice,
     Decision,
     EventInput,
+    GoalTaskInput,
     GradeInput,
     Plan,
     Review,
@@ -26,9 +32,10 @@ from agent.schemas import (
     TeamModels,
     UsageInput,
     WorkflowInput,
+    goal_schedule_id,
     task_workflow_id,
 )
-from agent.workflows import LearnWorkflow, TaskWorkflow
+from agent.workflows import GoalWorkflow, LearnWorkflow, TaskWorkflow
 
 TASK_QUEUE = "test"
 MODELS = TeamModels(
@@ -42,10 +49,19 @@ MODELS = TeamModels(
 class FakeActivities:
     def __init__(self, spent: float) -> None:
         self.spent = spent
+        self.goal_active = True
+        self.goal_tasks: list[GoalTaskInput] = []
         self.usage: list[UsageInput] = []
         self.events: list[EventInput] = []
         self.updates: list[TaskUpdate] = []
         self.approvals: list[ApprovalInput] = []
+
+    @activity.defn(name="create_goal_task")
+    async def create_goal_task(self, request: GoalTaskInput) -> WorkflowInput | None:
+        if not self.goal_active:
+            return None
+        self.goal_tasks.append(request)
+        return WorkflowInput(task_id=request.task_id, models=MODELS, daily_spend_cap_usd=5.0)
 
     @activity.defn(name="get_task")
     async def get_task(self, task_id: UUID) -> TaskSnapshot:
@@ -94,6 +110,7 @@ class FakeActivities:
 
     def all(self) -> list[Callable[..., Any]]:
         return [
+            self.create_goal_task,
             self.get_task,
             self.load_profile,
             self.update_task,
@@ -206,3 +223,45 @@ async def test_code_task_on_a_repo_outside_the_allowed_list_fails(
     errors = [event.message for event in fakes.events if event.kind == EventKind.ERROR]
     assert errors == ["eric/other is not in ALLOWED_REPOS"]
     assert fakes.updates[-1].status == TaskStatus.FAILED
+
+
+async def tick_goal(temporal: WorkflowEnvironment, fakes: FakeActivities, paused: bool) -> UUID:
+    goal_id = uuid4()
+    fakes.goal_active = not paused
+    async with AgentEnvironment(model=research_model()) as agents:
+        client = agents.applied_on_client(temporal.client)
+        async with Worker(
+            client,
+            task_queue=TASK_QUEUE,
+            workflows=[TaskWorkflow, LearnWorkflow, GoalWorkflow],
+            activities=fakes.all(),
+        ):
+            await schedule_goal(client, goal_id, "0 9 * * 1", TASK_QUEUE)
+            if paused:
+                await change_schedule(client, goal_id, GoalStatus.PAUSED)
+            schedule = client.get_schedule_handle(goal_schedule_id(goal_id))
+            await schedule.trigger()
+            while not (actions := (await schedule.describe()).info.recent_actions):
+                await asyncio.sleep(0.05)
+            tick = actions[0].action
+            assert isinstance(tick, ScheduleActionExecutionStartWorkflow)
+            await client.get_workflow_handle(tick.workflow_id).result()
+    return goal_id
+
+
+async def test_goal_tick_runs_a_task_for_the_goal(temporal: WorkflowEnvironment) -> None:
+    fakes = FakeActivities(spent=0)
+    goal_id = await tick_goal(temporal, fakes, paused=False)
+
+    [goal_task] = fakes.goal_tasks
+    assert goal_task.goal_id == goal_id
+    assert {update.task_id for update in fakes.updates} == {goal_task.task_id}
+    assert fakes.updates[-1].status == TaskStatus.DONE
+
+
+async def test_paused_goal_tick_starts_no_task(temporal: WorkflowEnvironment) -> None:
+    fakes = FakeActivities(spent=0)
+    await tick_goal(temporal, fakes, paused=True)
+
+    assert fakes.goal_tasks == []
+    assert fakes.updates == []

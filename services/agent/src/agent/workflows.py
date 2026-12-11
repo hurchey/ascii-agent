@@ -39,6 +39,7 @@ with workflow.unsafe.imports_passed_through():
         CodeResult,
         Decision,
         EventInput,
+        GoalTaskInput,
         GradeInput,
         Learning,
         Plan,
@@ -49,6 +50,7 @@ with workflow.unsafe.imports_passed_through():
         TaskUpdate,
         UsageInput,
         WorkflowInput,
+        task_workflow_id,
     )
 
 MAX_ATTEMPTS = 3
@@ -448,4 +450,18 @@ class TaskWorkflow:
         await run_activity(
             activities.add_event,
             EventInput(task_id=self._input.task_id, kind=kind, message=message),
+        )
+
+
+@workflow.defn
+class GoalWorkflow:
+    @workflow.run
+    async def run(self, goal_id: UUID) -> None:
+        task = await run_activity(
+            activities.create_goal_task, GoalTaskInput(goal_id=goal_id, task_id=workflow.uuid4())
+        )
+        if task is None:
+            return
+        await workflow.execute_child_workflow(
+            TaskWorkflow.run, task, id=task_workflow_id(task.task_id)
         )

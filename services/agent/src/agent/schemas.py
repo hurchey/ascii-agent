@@ -19,6 +19,10 @@ def task_workflow_id(task_id: UUID) -> str:
     return f"{TASK_WORKFLOW_PREFIX}{task_id}"
 
 
+def goal_schedule_id(goal_id: UUID) -> str:
+    return f"goal-{goal_id}"
+
+
 class Plan(BaseModel):
     kind: TaskKind
     repo: str | None = Field(description="owner/name of the GitHub repo for code tasks, else null")
@@ -75,6 +79,11 @@ class WorkflowInput(BaseModel):
     daily_spend_cap_usd: float
     # Inputs recorded before this field existed decode as empty.
     allowed_repos: list[str] = []
+
+
+class GoalTaskInput(BaseModel):
+    goal_id: UUID
+    task_id: UUID
 
 
 class TaskSnapshot(BaseModel):

@@ -14,8 +14,9 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 from temporalio.client import Client
-from temporalio.service import RPCError
+from temporalio.service import RPCError, RPCStatusCode
 
+from agent.activities import task_input
 from agent.config import get_settings
 from agent.db import get_sessionmaker
 from agent.discord import (
@@ -30,11 +31,14 @@ from agent.discord import (
     task_url,
     verify_signature,
 )
+from agent.goals import change_schedule, schedule_goal
 from agent.models import (
     Approval,
     ApprovalReason,
     ApprovalStatus,
     EventKind,
+    Goal,
+    GoalStatus,
     Grade,
     Grader,
     ProfileEntry,
@@ -51,8 +55,6 @@ from agent.schemas import (
     PASS_SCORE,
     Decision,
     Learning,
-    TeamModels,
-    WorkflowInput,
     task_workflow_id,
 )
 from agent.temporal import build_worker, connect
@@ -181,6 +183,27 @@ class ProfileEntryOut(OrmModel):
     created_at: datetime
 
 
+class GoalCreate(BaseModel):
+    prompt: Annotated[str, Field(min_length=1, max_length=10_000)]
+    schedule: Annotated[str, Field(min_length=1, max_length=200)]
+
+
+class GoalUpdate(BaseModel):
+    status: GoalStatus
+
+
+class GoalOut(OrmModel):
+    id: uuid.UUID
+    prompt: str
+    schedule: str
+    status: GoalStatus
+    created_at: datetime
+
+
+class GoalDetail(GoalOut):
+    tasks: list[TaskSummary]
+
+
 async def recent_tasks(limit: int) -> list[Task]:
     async with get_sessionmaker()() as session:
         tasks = await session.scalars(select(Task).order_by(Task.created_at.desc()).limit(limit))
@@ -210,17 +233,7 @@ async def start_task(client: Client, prompt: str, source: TaskSource) -> Task:
     try:
         await client.start_workflow(
             TaskWorkflow.run,
-            WorkflowInput(
-                task_id=task.id,
-                models=TeamModels(
-                    planner=settings.planner_model,
-                    worker=settings.worker_model,
-                    reviewer=settings.reviewer_model,
-                    learner=settings.cheap_model,
-                ),
-                daily_spend_cap_usd=settings.daily_spend_cap_usd,
-                allowed_repos=settings.allowed_repos,
-            ),
+            task_input(task.id),
             id=task_workflow_id(task.id),
             task_queue=settings.task_queue,
         )
@@ -364,6 +377,51 @@ async def get_profile() -> list[ProfileEntryOut]:
             select(ProfileEntry).where(ProfileEntry.active).order_by(ProfileEntry.id.desc())
         )
         return [ProfileEntryOut.model_validate(entry) for entry in entries]
+
+
+@app.post("/goals", dependencies=[Authorized], status_code=201)
+async def create_goal(body: GoalCreate, client: TemporalClient) -> GoalOut:
+    async with get_sessionmaker().begin() as session:
+        goal = Goal(prompt=body.prompt, schedule=body.schedule)
+        session.add(goal)
+        await session.flush()
+        # The goal commits only after Temporal accepts its schedule.
+        try:
+            await schedule_goal(client, goal.id, goal.schedule, get_settings().task_queue)
+        except RPCError as error:
+            if error.status != RPCStatusCode.INVALID_ARGUMENT:
+                raise
+            raise HTTPException(status_code=422, detail=error.message) from error
+    return GoalOut.model_validate(goal)
+
+
+@app.get("/goals", dependencies=[Authorized])
+async def list_goals() -> list[GoalOut]:
+    async with get_sessionmaker()() as session:
+        goals = await session.scalars(select(Goal).order_by(Goal.created_at.desc()))
+        return [GoalOut.model_validate(goal) for goal in goals]
+
+
+@app.get("/goals/{goal_id}", dependencies=[Authorized])
+async def get_goal(goal_id: uuid.UUID) -> GoalDetail:
+    async with get_sessionmaker()() as session:
+        goal = await session.get(Goal, goal_id, options=[selectinload(Goal.tasks)])
+        if goal is None:
+            raise HTTPException(status_code=404, detail="Goal not found")
+        return GoalDetail.model_validate(goal)
+
+
+@app.patch("/goals/{goal_id}", dependencies=[Authorized])
+async def update_goal(goal_id: uuid.UUID, body: GoalUpdate, client: TemporalClient) -> GoalOut:
+    async with get_sessionmaker().begin() as session:
+        goal = await session.get(Goal, goal_id, with_for_update=True)
+        if goal is None:
+            raise HTTPException(status_code=404, detail="Goal not found")
+        if goal.status in (GoalStatus.DONE, body.status):
+            raise HTTPException(status_code=409, detail=f"Goal is already {goal.status}")
+        goal.status = body.status
+        await change_schedule(client, goal.id, body.status)
+    return GoalOut.model_validate(goal)
 
 
 @app.get("/tasks/{task_id}/events", dependencies=[Authorized])
