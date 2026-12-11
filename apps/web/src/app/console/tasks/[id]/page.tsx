@@ -2,13 +2,14 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { Button } from "@/components/ascii/button";
 import { Loading, Page, Section } from "@/components/ascii/page";
-import { PromptInput } from "@/components/ascii/prompt-input";
 import { TextLink } from "@/components/ascii/text-link";
+import { LinkedText } from "@/components/console/linked-text";
 import { LiveEvents } from "@/components/console/live-events";
 import { Status } from "@/components/console/status";
 import { getTask } from "@/lib/agent-api";
 import { requireOwner } from "@/lib/session";
-import { decideAction, feedbackAction } from "../../actions";
+import { decideAction } from "../../actions";
+import { RatingForm } from "../../rating-form";
 
 export const metadata: Metadata = {
   title: "task | ascii-agent",
@@ -82,36 +83,15 @@ async function TaskView({ params }: Pick<PageProps<"/console/tasks/[id]">, "para
 
       {task.result && (
         <Section title="Result">
-          <p className="whitespace-pre-wrap">{task.result}</p>
+          <p className="whitespace-pre-wrap">
+            <LinkedText text={task.result} />
+          </p>
         </Section>
       )}
 
       {finished && !rated && (
         <Section title="Rate this result">
-          <form action={feedbackAction} className="flex flex-col">
-            <input type="hidden" name="taskId" value={task.id} />
-            <PromptInput
-              name="feedback"
-              aria-label="Feedback"
-              placeholder="what to do differently..."
-            />
-            <fieldset className="mt-row flex flex-wrap gap-x-[2ch]">
-              <legend className="sr-only">Score</legend>
-              {[1, 2, 3, 4, 5].map((score) => (
-                <label key={score}>
-                  <input type="radio" name="score" value={score} required className="peer sr-only" />
-                  <span className="inline-block h-row outline-accent peer-checked:bg-accent peer-checked:text-bg peer-focus-visible:outline-1 peer-focus-visible:outline-dashed hover:bg-fg hover:text-bg">
-                    [ {score} ]
-                  </span>
-                </label>
-              ))}
-            </fieldset>
-            <div className="mt-row">
-              <Button type="submit" variant="primary">
-                save rating
-              </Button>
-            </div>
-          </form>
+          <RatingForm taskId={task.id} />
         </Section>
       )}
     </>
