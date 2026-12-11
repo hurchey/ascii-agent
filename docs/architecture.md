@@ -52,6 +52,7 @@ flowchart LR
 - A FastAPI app on Railway. The Temporal worker runs in the same process.
 - Every route except `/health` and Discord interactions requires the shared API secret.
 - Starts Temporal workflows for new tasks, and streams task events as server-sent events.
+- Creates a Temporal schedule for each goal, and pauses, resumes, or deletes it with the goal.
 - Receives Discord interactions such as slash commands and button clicks, and forwards approvals to the waiting workflow as Temporal signals.
 
 ### Temporal worker
@@ -69,7 +70,8 @@ Neon Postgres, owned by the agent service. Alembic manages migrations in `servic
 
 | Record | Purpose |
 | --- | --- |
-| task | A request, its kind (code or research), status and result |
+| task | A request, its kind (code or research), status and result, and the goal that started it |
+| goal | A request that repeats on a cron schedule, and whether it is active, paused, or done |
 | task_event | Progress steps the console streams live |
 | approval | A pending human decision and its outcome |
 | grade | A score from me or the reviewer model |
@@ -88,6 +90,17 @@ Grades double as the training dataset for the personal model. Edits are not stor
 5. Anything on the approval list pauses the workflow and DMs me on Discord.
 6. The result and grades are saved. New preferences go into the profile.
 
+## Goals
+
+From phase 2, a goal repeats a request on a schedule, such as "every monday: update dependencies and open pull requests".
+
+1. I add a goal in the console with a cron string, such as `CRON_TZ=America/Los_Angeles 0 9 * * 1`. Without `CRON_TZ` the time is UTC.
+2. The API saves the goal and creates a Temporal schedule for it. If Temporal rejects the cron string, nothing is saved.
+3. On each tick the schedule starts a goal workflow. It creates a task linked to the goal and runs the normal task workflow as a child, so plans, reviews, approvals, retries, and the spend cap work the same.
+4. A tick is skipped while the last run is still going, for example while it waits for an approval.
+5. Pausing or resuming a goal pauses or resumes its schedule. Finishing a goal deletes its schedule for good.
+6. A tick on a goal that is not active starts nothing. This covers a schedule triggered by hand from Temporal, which runs even while paused.
+
 ## Human approvals
 
 The agent stops and asks before it:
@@ -103,7 +116,7 @@ Everything else runs without me.
 ## Spend limits
 
 - AI Gateway credits are prepaid on the `sincebecause-3377` Vercel account, with auto-recharge off.
-- The agent service records the cost of every model and search call, including calls in runs that fail. It checks the daily cap before every model call: $5 during phase 1, $20 from phase 2.
+- The agent service records the cost of every model and search call, including calls in runs that fail. It checks the daily cap before every model call. The cap was $5 during phase 1 and is $20 from phase 2. Tasks started by goals count toward the same cap.
 - Costs use the primary model's price, even when a fallback model served the call.
 - An AI Gateway budget slightly above the cap is a backstop. Gateway budgets are soft, so the service cap is the real limit.
 - A limit of 3 agents running at once is planned but not enforced yet.
@@ -146,4 +159,4 @@ The ASCII style stays, with restraint borrowed from [Conspectus](https://www.the
 | Railway | $5 Hobby plan, includes $5 usage |
 | Temporal Cloud | About $5 at hobby scale, after $150 starter credits |
 | Neon | Free tier |
-| Models | Capped at $5 a day in phase 1 |
+| Models | Capped at $20 a day from phase 2 |
