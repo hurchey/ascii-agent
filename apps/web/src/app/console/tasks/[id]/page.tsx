@@ -49,6 +49,15 @@ async function TaskView({ params }: Pick<PageProps<"/console/tasks/[id]">, "para
           </span>
         </p>
         {task.pr_url && <TextLink href={task.pr_url}>{task.pr_url}</TextLink>}
+        <details className="group mt-row">
+          <summary className="w-fit cursor-pointer list-none text-dim hover:text-fg">
+            <span className="group-open:hidden">[+]</span>
+            <span className="hidden group-open:inline">[-]</span> activity
+          </summary>
+          <div className="mt-row">
+            <LiveEvents taskId={task.id} initialEvents={task.events} finished={finished} />
+          </div>
+        </details>
       </Section>
 
       {pending.length > 0 && (
@@ -68,31 +77,6 @@ async function TaskView({ params }: Pick<PageProps<"/console/tasks/[id]">, "para
               </div>
             </form>
           ))}
-        </Section>
-      )}
-
-      {task.plan && (
-        <Section title="Plan">
-          <p className="whitespace-pre-wrap">{task.plan}</p>
-        </Section>
-      )}
-
-      <Section title="Activity">
-        <LiveEvents taskId={task.id} initialEvents={task.events} finished={finished} />
-      </Section>
-
-      {task.grades.length > 0 && (
-        <Section title="Reviews">
-          <ul>
-            {task.grades.map((grade) => (
-              <li key={grade.id}>
-                <span className={grade.passed ? "text-success" : "text-error"}>
-                  {grade.grader === "human" ? "you" : `#${grade.attempt}`} {grade.score}/5
-                </span>{" "}
-                {grade.feedback}
-              </li>
-            ))}
-          </ul>
         </Section>
       )}
 

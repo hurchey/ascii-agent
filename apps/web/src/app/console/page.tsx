@@ -9,7 +9,7 @@ import { TextLink } from "@/components/ascii/text-link";
 import { SignOutButton } from "@/components/console/auth-buttons";
 import { GoalStatusLabel } from "@/components/console/status";
 import { TaskList } from "@/components/console/task-list";
-import { getProfile, listAgents, listGoals, listTasks } from "@/lib/agent-api";
+import { getProfile, listAgents, listGoals, listReviews, listTasks } from "@/lib/agent-api";
 import type { AgentStatus, ProfileSource } from "@/lib/api/generated";
 import { requireOwner } from "@/lib/session";
 import { createGoalAction, createTaskAction } from "./actions";
@@ -55,6 +55,11 @@ export default function ConsolePage({ searchParams }: PageProps<"/console">) {
           <Tasks />
         </Suspense>
       </Section>
+      <Section title="Reviews">
+        <Suspense fallback={<Loading />}>
+          <Reviews />
+        </Suspense>
+      </Section>
       <Section title="Goals">
         <Suspense fallback={<Loading />}>
           <Goals searchParams={searchParams} />
@@ -71,6 +76,34 @@ export default function ConsolePage({ searchParams }: PageProps<"/console">) {
         </Suspense>
       </Section>
     </Page>
+  );
+}
+
+async function Reviews() {
+  await requireOwner();
+  const reviews = await listReviews();
+  if (reviews.length === 0) return <p className="text-dim">no reviews yet</p>;
+  const byTask = Map.groupBy(reviews, (review) => review.task_id);
+  return (
+    <ul className="flex flex-col gap-row">
+      {[...byTask.entries()].map(([taskId, taskReviews]) => (
+        <li key={taskId}>
+          <TextLink href={`/console/tasks/${taskId}`} className="block truncate">
+            {taskReviews[0].task_prompt}
+          </TextLink>
+          <ul>
+            {taskReviews.map(({ grade }) => (
+              <li key={grade.id} className="flex gap-col">
+                <span className={`w-[9ch] shrink-0 ${grade.passed ? "text-success" : "text-error"}`}>
+                  {grade.grader === "human" ? "you" : `#${grade.attempt}`} {grade.score}/5
+                </span>
+                <span>{grade.feedback}</span>
+              </li>
+            ))}
+          </ul>
+        </li>
+      ))}
+    </ul>
   );
 }
 

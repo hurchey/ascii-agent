@@ -266,6 +266,21 @@ export type ProfileEntryOut = {
 export type ProfileSource = 'console' | 'discord' | 'approval' | 'github' | 'review';
 
 /**
+ * ReviewOut
+ */
+export type ReviewOut = {
+    /**
+     * Task Id
+     */
+    task_id: string;
+    /**
+     * Task Prompt
+     */
+    task_prompt: string;
+    grade: GradeOut;
+};
+
+/**
  * TaskCreate
  */
 export type TaskCreate = {
@@ -610,6 +625,24 @@ export type WaitlistStatusWaitlistStatusGetResponses = {
 };
 
 export type WaitlistStatusWaitlistStatusGetResponse = WaitlistStatusWaitlistStatusGetResponses[keyof WaitlistStatusWaitlistStatusGetResponses];
+
+export type ListReviewsReviewsGetData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/reviews';
+};
+
+export type ListReviewsReviewsGetResponses = {
+    /**
+     * Response List Reviews Reviews Get
+     *
+     * Successful Response
+     */
+    200: Array<ReviewOut>;
+};
+
+export type ListReviewsReviewsGetResponse = ListReviewsReviewsGetResponses[keyof ListReviewsReviewsGetResponses];
 
 export type GetProfileProfileGetData = {
     body?: never;

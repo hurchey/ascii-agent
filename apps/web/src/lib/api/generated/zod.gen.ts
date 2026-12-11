@@ -155,6 +155,15 @@ export const zProfileEntryOut = z.object({
 });
 
 /**
+ * ReviewOut
+ */
+export const zReviewOut = z.object({
+    task_id: z.uuid(),
+    task_prompt: z.string(),
+    grade: zGradeOut
+});
+
+/**
  * TaskKind
  */
 export const zTaskKind = z.enum(['code', 'research']);
@@ -350,6 +359,13 @@ export const zWaitlistStatusWaitlistStatusGetQuery = z.object({
  * Successful Response
  */
 export const zWaitlistStatusWaitlistStatusGetResponse = zWaitlistStatusOut;
+
+/**
+ * Response List Reviews Reviews Get
+ *
+ * Successful Response
+ */
+export const zListReviewsReviewsGetResponse = z.array(zReviewOut);
 
 /**
  * Response Get Profile Profile Get

@@ -6,6 +6,7 @@ import type {
   GoalOut,
   GoalStatus,
   ProfileEntryOut,
+  ReviewOut,
   TaskDetail,
   TaskSummary,
   WaitlistStatus,
@@ -15,6 +16,7 @@ import {
   zGoalDetail,
   zGoalOut,
   zProfileEntryOut,
+  zReviewOut,
   zTaskDetail,
   zTaskSummary,
   zWaitlistStatusOut,
@@ -97,6 +99,11 @@ export async function createGoal(prompt: string, schedule: string): Promise<Goal
 
 export async function setGoalStatus(id: string, status: GoalStatus): Promise<void> {
   await call(`/goals/${id}`, { method: "PATCH", body: JSON.stringify({ status }) });
+}
+
+export async function listReviews(): Promise<ReviewOut[]> {
+  const response = await call("/reviews");
+  return z.array(zReviewOut).parse(await response.json());
 }
 
 export async function getProfile(): Promise<ProfileEntryOut[]> {

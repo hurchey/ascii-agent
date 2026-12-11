@@ -261,6 +261,28 @@
         }
       }
     },
+    "/reviews": {
+      "get": {
+        "summary": "List Reviews",
+        "operationId": "list_reviews_reviews_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ReviewOut"
+                  },
+                  "type": "array",
+                  "title": "Response List Reviews Reviews Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/profile": {
       "get": {
         "summary": "Get Profile",
@@ -995,6 +1017,29 @@
           "review"
         ],
         "title": "ProfileSource"
+      },
+      "ReviewOut": {
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Task Id"
+          },
+          "task_prompt": {
+            "type": "string",
+            "title": "Task Prompt"
+          },
+          "grade": {
+            "$ref": "#/components/schemas/GradeOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "task_id",
+          "task_prompt",
+          "grade"
+        ],
+        "title": "ReviewOut"
       },
       "TaskCreate": {
         "properties": {
