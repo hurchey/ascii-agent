@@ -40,6 +40,7 @@ PLANNER_CASES = [
     PlannerCase("Fix the typo 'recieve' in the ascii-agent README.", TaskKind.CODE, REPOS[0], 3),
     PlannerCase("Add a test for the agent API /health route.", TaskKind.CODE, REPOS[0], 4),
     PlannerCase("Make the console's error text red.", TaskKind.CODE, REPOS[0], 4),
+    PlannerCase("Send me a good morning text on Discord.", TaskKind.MESSAGE, None, 2),
 ]
 
 

@@ -14,9 +14,10 @@ from agent.schemas import Difficulty, RouteInput
         (TaskKind.CODE, Difficulty.HARD, 3.5, "strong"),
         (TaskKind.CODE, Difficulty.HARD, 4.0, "cheap"),
         (TaskKind.RESEARCH, Difficulty.HARD, 6.0, "cheap"),
+        (TaskKind.MESSAGE, Difficulty.HARD, 0.0, "cheap"),
     ],
 )
-def test_router_picks_the_cheap_model_for_easy_research_or_a_low_budget(
+def test_router_picks_the_cheap_model_for_easy_work_or_a_low_budget(
     kind: TaskKind, difficulty: Difficulty, spent: float, model: str
 ) -> None:
     route = RouteInput(kind=kind, difficulty=difficulty, spent_usd=spent, cap_usd=5.0)

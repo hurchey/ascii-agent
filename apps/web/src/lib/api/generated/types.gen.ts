@@ -350,7 +350,7 @@ export type TaskDetail = {
 /**
  * TaskKind
  */
-export type TaskKind = 'code' | 'research';
+export type TaskKind = 'code' | 'research' | 'message';
 
 /**
  * TaskSource

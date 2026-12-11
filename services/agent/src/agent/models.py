@@ -17,6 +17,7 @@ class TaskSource(StrEnum):
 class TaskKind(StrEnum):
     CODE = "code"
     RESEARCH = "research"
+    MESSAGE = "message"
 
 
 class TaskStatus(StrEnum):

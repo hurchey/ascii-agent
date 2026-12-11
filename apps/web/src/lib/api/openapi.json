@@ -1193,7 +1193,8 @@
         "type": "string",
         "enum": [
           "code",
-          "research"
+          "research",
+          "message"
         ],
         "title": "TaskKind"
       },

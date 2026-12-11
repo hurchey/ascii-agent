@@ -264,6 +264,9 @@ class TaskWorkflow:
                 work, pr_url = await self._work(prompt, plan, plan_text, feedback, pr_url)
                 review = await self._review(prompt, plan_text, work, attempts)
                 if review.passed:
+                    if plan.kind == TaskKind.MESSAGE:
+                        await run_activity(activities.send_message, work)
+                        await self._event(EventKind.RESULT, "message sent on Discord")
                     passed = True
                     break
                 feedback = review.feedback
@@ -325,6 +328,11 @@ class TaskWorkflow:
                 await self._update(result=report)
                 await self._event(EventKind.RESULT, "report written")
                 return report, None
+            case TaskKind.MESSAGE:
+                messenger = team.messenger(self._worker_model, models.reviewer, self._profile)
+                message = await self._run_agent(self._specialized(messenger), brief, str)
+                await self._update(result=message)
+                return message, None
             case TaskKind.CODE:
                 if plan.repo is None:
                     raise ApplicationError("Planner chose a code task without a repo")

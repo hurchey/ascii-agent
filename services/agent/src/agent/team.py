@@ -22,6 +22,7 @@ PLANNER = """You are the main agent. Read Eric's request and write a short plan.
 Choose kind "code" when the work changes files in a GitHub repo, and give the repo as owner/name.
 Code tasks may only use these repos: {repos}.
 Choose kind "research" when the answer is a written report. Set repo to null for research.
+Choose kind "message" when Eric asks to be sent a message. Set repo to null for message.
 Keep the plan proportional to the request: a simple factual question needs one or two steps.
 Never add requirements Eric did not ask for.
 Set difficulty to "easy" when a small, cheap model can do the work well, else "hard".
@@ -43,6 +44,9 @@ rating, the name, and the total price for the stay as a link to the source. Eric
 seven-night total. Add more only if Eric asks.
 For GitHub status requests, say what changed and what needs attention in a few short lines. Do not
 list every open pull request, issue, and commit."""
+
+MESSENGER = """You write the Discord message Eric asked to be sent.
+When he gives the exact words, return them unchanged. Return only the message text."""
 
 CODER = """You work in a fresh Linux sandbox with git installed. GH_TOKEN holds a GitHub token.
 1. Run: git config --global credential.helper \
@@ -169,6 +173,15 @@ def researcher(model: str, fallback: str, profile: list[str], today: date) -> Ag
                 retry_policy=RETRY_POLICY,
             ),
         ],
+    )
+
+
+def messenger(model: str, fallback: str, profile: list[str]) -> Agent:
+    return Agent(
+        name="messenger",
+        model=model,
+        model_settings=gateway_fallback(fallback),
+        instructions=with_profile(MESSENGER, profile),
     )
 
 

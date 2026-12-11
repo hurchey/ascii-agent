@@ -166,7 +166,11 @@ export const zReviewOut = z.object({
 /**
  * TaskKind
  */
-export const zTaskKind = z.enum(['code', 'research']);
+export const zTaskKind = z.enum([
+    'code',
+    'research',
+    'message'
+]);
 
 /**
  * AgentDefinitionOut
