@@ -109,10 +109,11 @@ async def test_comparison_reruns_the_tasks_plan(
     ("kind", "status", "detail"),
     [
         (TaskKind.RESEARCH, TaskStatus.RUNNING, "Task is not done"),
-        (TaskKind.CODE, TaskStatus.DONE, "Code tasks have no comparisons"),
+        (TaskKind.CODE, TaskStatus.DONE, "Only research tasks have comparisons"),
+        (TaskKind.MESSAGE, TaskStatus.DONE, "Only research tasks have comparisons"),
     ],
 )
-async def test_comparison_needs_a_done_research_or_message_task(
+async def test_comparison_needs_a_done_research_task(
     agent_api: tuple[httpx.AsyncClient, FakeTemporal],
     kind: TaskKind,
     status: TaskStatus,
@@ -131,7 +132,7 @@ async def test_only_one_comparison_is_open_per_task(
     agent_api: tuple[httpx.AsyncClient, FakeTemporal],
 ) -> None:
     client, temporal = agent_api
-    task_id = await add_task(TaskKind.MESSAGE, TaskStatus.DONE)
+    task_id = await add_task(TaskKind.RESEARCH, TaskStatus.DONE)
 
     first = await client.post(f"/tasks/{task_id}/comparisons")
     second = await client.post(f"/tasks/{task_id}/comparisons")

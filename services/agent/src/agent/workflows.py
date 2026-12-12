@@ -639,13 +639,7 @@ class ComparisonWorkflow:
         # Tasks from before the model router saved no worker model and ran on the default.
         model = task.worker_model or models.worker
         profile = await run_activity(activities.load_profile)
-        match task.kind:
-            case TaskKind.RESEARCH:
-                worker = team.researcher(model, models.reviewer, profile, workflow.now().date())
-            case TaskKind.MESSAGE:
-                worker = team.messenger(model, models.reviewer, profile)
-            case _:
-                assert_never(task.kind)
+        worker = team.researcher(model, models.reviewer, profile, workflow.now().date())
         result = await Runner.run(
             worker,
             work_brief(task.prompt, task.plan),
