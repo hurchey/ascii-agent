@@ -169,14 +169,14 @@ Training data and model weights never go in this repo.
 
 Comparisons collect preference data for a later preference model. Nothing trains on them yet, and the export leaves them out.
 
-1. A finished research or message task shows a button for another version in the console.
+1. A finished research task shows a button for another version in the console. Message tasks have none, because the messenger returns my exact words.
 2. A comparison workflow reruns the task's worker once with the same request and plan. It has no review, retries, or approvals. A specialist's instructions are not reused, only the model the task ran on.
 3. Its model and search calls count toward the daily cap like a task's. Over the cap, the comparison fails instead of asking me.
 4. A message's second version is saved, never sent.
-5. The console shows both versions as A and B. The order is random but fixed per comparison, so a refresh does not reshuffle it.
+5. The console shows both versions as A and B. The order is random but fixed per comparison, so a refresh does not reshuffle it. The Result section hides until I pick, so I can't tell which version is the original.
 6. I pick A, B, or about the same. Each decided comparison is one preference example.
 
-A task has at most one generating or ready comparison at a time. Code tasks have none.
+A task has at most one generating or ready comparison at a time.
 
 ### Training data
 

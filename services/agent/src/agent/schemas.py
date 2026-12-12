@@ -1,5 +1,5 @@
 from enum import StrEnum
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -232,7 +232,6 @@ class ComparisonTask(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
-    kind: Literal[TaskKind.RESEARCH, TaskKind.MESSAGE]
     prompt: str
     plan: str
     worker_model: str | None

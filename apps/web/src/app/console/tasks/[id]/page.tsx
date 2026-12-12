@@ -36,8 +36,10 @@ async function TaskView({ params }: Pick<PageProps<"/console/tasks/[id]">, "para
   const pending = task.approvals.filter((approval) => approval.status === "pending");
   const finished = task.status === "done" || task.status === "failed";
   const rated = task.grades.some((grade) => grade.grader === "human");
-  const comparable =
-    task.status === "done" && (task.kind === "research" || task.kind === "message");
+  const comparable = task.status === "done" && task.kind === "research";
+  const comparison = task.comparisons.at(-1);
+  // Showing the original next to A and B would reveal which one it is.
+  const picking = comparison?.status === "ready";
 
   return (
     <>
@@ -84,7 +86,7 @@ async function TaskView({ params }: Pick<PageProps<"/console/tasks/[id]">, "para
         </Section>
       )}
 
-      {task.result && (
+      {task.result && !picking && (
         <Section title="Result">
           <p className="whitespace-pre-wrap">
             <LinkedText text={task.result} />
@@ -97,7 +99,7 @@ async function TaskView({ params }: Pick<PageProps<"/console/tasks/[id]">, "para
           <ComparisonView
             taskId={task.id}
             original={task.result}
-            comparison={task.comparisons.at(-1)}
+            comparison={comparison}
           />
         </Section>
       )}

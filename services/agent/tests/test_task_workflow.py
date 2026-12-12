@@ -2,7 +2,7 @@ import asyncio
 import json
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
-from typing import Any, Literal
+from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
@@ -569,12 +569,11 @@ async def test_weekly_improvement_starts_nothing_without_low_ratings(
     assert fakes.updates == []
 
 
-def comparison_input(kind: Literal[TaskKind.RESEARCH, TaskKind.MESSAGE]) -> ComparisonInput:
+def comparison_input() -> ComparisonInput:
     return ComparisonInput(
         comparison_id=uuid4(),
         task=ComparisonTask(
             id=uuid4(),
-            kind=kind,
             prompt="What is Temporal?",
             plan="Look it up\n1. search",
             worker_model="cheap-model",
@@ -607,7 +606,7 @@ async def test_comparison_saves_the_alternative_and_bills_the_task(
     temporal: WorkflowEnvironment,
 ) -> None:
     fakes = FakeActivities(spent=0)
-    input = comparison_input(TaskKind.RESEARCH)
+    input = comparison_input()
     model = TestModel.returning_responses(research_work()[:2])
     await run_comparison(temporal, fakes, model, input)
 
@@ -624,23 +623,11 @@ async def test_comparison_saves_the_alternative_and_bills_the_task(
     assert fakes.events == []
 
 
-async def test_message_comparison_never_sends_the_alternative(
-    temporal: WorkflowEnvironment,
-) -> None:
-    fakes = FakeActivities(spent=0)
-    input = comparison_input(TaskKind.MESSAGE)
-    model = TestModel.returning_responses([ResponseBuilders.output_message("Morning!")])
-    await run_comparison(temporal, fakes, model, input)
-
-    assert [request.alternative for request in fakes.alternatives] == ["Morning!"]
-    assert fakes.sent == []
-
-
 async def test_comparison_over_the_spend_cap_fails_without_asking(
     temporal: WorkflowEnvironment,
 ) -> None:
     fakes = FakeActivities(spent=6)
-    input = comparison_input(TaskKind.RESEARCH)
+    input = comparison_input()
     with pytest.raises(WorkflowFailureError):
         await run_comparison(temporal, fakes, research_model(), input)
 

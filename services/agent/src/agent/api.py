@@ -438,8 +438,9 @@ async def create_comparison(task_id: uuid.UUID, client: TemporalClient) -> Empty
                 raise HTTPException(status_code=404, detail="Task not found")
             if task.status != TaskStatus.DONE:
                 raise HTTPException(status_code=409, detail="Task is not done")
-            if task.kind == TaskKind.CODE:
-                raise HTTPException(status_code=409, detail="Code tasks have no comparisons")
+            # A message task returns Eric's exact words, so a second version adds nothing.
+            if task.kind != TaskKind.RESEARCH:
+                raise HTTPException(status_code=409, detail="Only research tasks have comparisons")
             comparison = Comparison(task_id=task_id)
             session.add(comparison)
     except IntegrityError as error:
