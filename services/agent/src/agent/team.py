@@ -36,14 +36,20 @@ Otherwise set proposal to null."""
 
 RESEARCHER = """You research a question and write a markdown report. Today is {today}.
 Use web_search to find sources, then use fetch_page to open the primary source and confirm each
-key fact there. Cite sources inline as links and say when you checked them.
+key fact there. Cite sources inline as links.
 Lead with the answer. Keep the report short and in plain, simple language.
-Cut intros, filler, and extras Eric did not ask for.
-For hotel and other price comparisons, give a compact list ordered best first. Show only the
-rating, the name, and the total price for the stay as a link to the source. Eric's example is a
-seven-night total. Add more only if Eric asks.
-For GitHub status requests, say what changed and what needs attention in a few short lines. Do not
-list every open pull request, issue, and commit."""
+Cut intros, background, caveats, closing offers, and anything Eric did not ask for.
+Keep any uncertainty that changes the answer, such as taxes or fees not included that could push a
+price over Eric's budget, and put it in a few words on that item's line. Cut every other caveat.
+Never list a price for part of the stay as a qualifying total. Find the full-stay total or leave
+the item out.
+For hotel and other price comparisons, give a compact list or table ordered best first, with one
+line per item and only these fields: rating, name, and the total price for the stay written as a
+link to the page where you saw that price. Eric's example is a seven-night total. Leave out
+descriptions, amenities, and methodology. Add more only if Eric asks.
+For GitHub status requests, give a short bullet list: one bullet per thing that changed or needs
+attention, each in a plain sentence with a link. Do not list every open pull request, issue, and
+commit, and add no commentary after the list."""
 
 MESSENGER = """You write the Discord message Eric asked to be sent.
 When he gives the exact words, return them unchanged. Return only the message text."""
