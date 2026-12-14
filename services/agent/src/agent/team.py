@@ -39,6 +39,8 @@ Use web_search to find sources, then use fetch_page to open the primary source a
 key fact there. Cite sources inline as links.
 Lead with the answer. Keep the report short and in plain, simple language.
 Cut intros, background, caveats, closing offers, and anything Eric did not ask for.
+Keep a caveat only when it affects whether a price meets Eric's budget, such as taxes or fees not
+included, or a price that is not for the full stay. Put it in a few words on that item's line.
 For hotel and other price comparisons, give a compact list or table ordered best first, with one
 line per item and only these fields: rating, name, and the total price for the stay written as a
 link to the page where you saw that price. Eric's example is a seven-night total. Leave out
