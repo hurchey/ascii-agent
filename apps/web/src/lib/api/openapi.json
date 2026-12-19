@@ -373,6 +373,28 @@
         }
       }
     },
+    "/agreement": {
+      "get": {
+        "summary": "List Agreement",
+        "operationId": "list_agreement_agreement_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RatedAttempt"
+                  },
+                  "type": "array",
+                  "title": "Response List Agreement Agreement Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/profile": {
       "get": {
         "summary": "Get Profile",
@@ -793,7 +815,8 @@
           "spend",
           "create_agent",
           "secrets",
-          "give_up"
+          "give_up",
+          "question"
         ],
         "title": "ApprovalReason"
       },
@@ -1203,6 +1226,46 @@
           "review"
         ],
         "title": "ProfileSource"
+      },
+      "RatedAttempt": {
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Task Id"
+          },
+          "task_prompt": {
+            "type": "string",
+            "title": "Task Prompt"
+          },
+          "rated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Rated At"
+          },
+          "reviewer_score": {
+            "type": "integer",
+            "title": "Reviewer Score"
+          },
+          "eric_score": {
+            "type": "integer",
+            "title": "Eric Score"
+          },
+          "agreed": {
+            "type": "boolean",
+            "title": "Agreed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "task_id",
+          "task_prompt",
+          "rated_at",
+          "reviewer_score",
+          "eric_score",
+          "agreed"
+        ],
+        "title": "RatedAttempt"
       },
       "ReadyComparisonOut": {
         "properties": {

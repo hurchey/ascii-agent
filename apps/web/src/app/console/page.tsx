@@ -9,7 +9,14 @@ import { TextLink } from "@/components/ascii/text-link";
 import { SignOutButton } from "@/components/console/auth-buttons";
 import { GoalStatusLabel } from "@/components/console/status";
 import { TaskList } from "@/components/console/task-list";
-import { getProfile, listAgents, listGoals, listReviews, listTasks } from "@/lib/agent-api";
+import {
+  getProfile,
+  listAgents,
+  listAgreement,
+  listGoals,
+  listReviews,
+  listTasks,
+} from "@/lib/agent-api";
 import type { AgentStatus, ProfileSource } from "@/lib/api/generated";
 import { requireOwner } from "@/lib/session";
 import { createGoalAction, createTaskAction } from "./actions";
@@ -55,6 +62,11 @@ export default function ConsolePage({ searchParams }: PageProps<"/console">) {
           <Tasks />
         </Suspense>
       </Section>
+      <Section title="Reviewer agreement">
+        <Suspense fallback={<Loading />}>
+          <Agreement />
+        </Suspense>
+      </Section>
       <Section title="Reviews">
         <Suspense fallback={<Loading />}>
           <Reviews />
@@ -76,6 +88,43 @@ export default function ConsolePage({ searchParams }: PageProps<"/console">) {
         </Suspense>
       </Section>
     </Page>
+  );
+}
+
+function scoreGap(gap: number): string {
+  if (gap === 0) return "It scores the same as you on average.";
+  return `It scores ${Math.abs(gap).toFixed(1)} ${gap > 0 ? "higher" : "lower"} than you on average.`;
+}
+
+async function Agreement() {
+  await requireOwner();
+  const attempts = await listAgreement();
+  if (attempts.length === 0) return <p className="text-dim">rate finished tasks to measure this</p>;
+  const agreed = attempts.filter((attempt) => attempt.agreed).length;
+  const gap =
+    attempts.reduce((sum, attempt) => sum + attempt.reviewer_score - attempt.eric_score, 0) /
+    attempts.length;
+  return (
+    <>
+      <p>
+        The reviewer agrees with your pass or fail on {agreed} of {attempts.length} rated tasks.{" "}
+        {scoreGap(gap)}
+      </p>
+      <p className="flex gap-col">
+        <span className="text-dim">oldest</span>
+        {attempts.map((attempt) => (
+          <Link
+            key={attempt.task_id}
+            href={`/console/tasks/${attempt.task_id}`}
+            title={`${attempt.task_prompt} (reviewer ${attempt.reviewer_score}/5, you ${attempt.eric_score}/5)`}
+            className={`hover:bg-fg hover:text-bg ${attempt.agreed ? "text-success" : "text-error"}`}
+          >
+            {attempt.agreed ? "+" : "x"}
+          </Link>
+        ))}
+        <span className="text-dim">newest</span>
+      </p>
+    </>
   );
 }
 

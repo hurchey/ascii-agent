@@ -7,6 +7,7 @@ import type {
   GoalOut,
   GoalStatus,
   ProfileEntryOut,
+  RatedAttempt,
   ReviewOut,
   TaskDetail,
   TaskSummary,
@@ -17,6 +18,7 @@ import {
   zGoalDetail,
   zGoalOut,
   zProfileEntryOut,
+  zRatedAttempt,
   zReviewOut,
   zTaskDetail,
   zTaskSummary,
@@ -116,6 +118,11 @@ export async function setGoalStatus(id: string, status: GoalStatus): Promise<voi
 export async function listReviews(): Promise<ReviewOut[]> {
   const response = await call("/reviews");
   return z.array(zReviewOut).parse(await response.json());
+}
+
+export async function listAgreement(): Promise<RatedAttempt[]> {
+  const response = await call("/agreement");
+  return z.array(zRatedAttempt).parse(await response.json());
 }
 
 export async function getProfile(): Promise<ProfileEntryOut[]> {

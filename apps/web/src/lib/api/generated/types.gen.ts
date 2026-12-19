@@ -64,7 +64,7 @@ export type ApprovalOut = {
 /**
  * ApprovalReason
  */
-export type ApprovalReason = 'merge_pr' | 'deploy' | 'spend' | 'create_agent' | 'secrets' | 'give_up';
+export type ApprovalReason = 'merge_pr' | 'deploy' | 'spend' | 'create_agent' | 'secrets' | 'give_up' | 'question';
 
 /**
  * ApprovalStatus
@@ -325,6 +325,36 @@ export type ProfileEntryOut = {
  * ProfileSource
  */
 export type ProfileSource = 'console' | 'discord' | 'approval' | 'github' | 'review';
+
+/**
+ * RatedAttempt
+ */
+export type RatedAttempt = {
+    /**
+     * Task Id
+     */
+    task_id: string;
+    /**
+     * Task Prompt
+     */
+    task_prompt: string;
+    /**
+     * Rated At
+     */
+    rated_at: string;
+    /**
+     * Reviewer Score
+     */
+    reviewer_score: number;
+    /**
+     * Eric Score
+     */
+    eric_score: number;
+    /**
+     * Agreed
+     */
+    agreed: boolean;
+};
 
 /**
  * ReadyComparisonOut
@@ -794,6 +824,24 @@ export type ListReviewsReviewsGetResponses = {
 };
 
 export type ListReviewsReviewsGetResponse = ListReviewsReviewsGetResponses[keyof ListReviewsReviewsGetResponses];
+
+export type ListAgreementAgreementGetData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/agreement';
+};
+
+export type ListAgreementAgreementGetResponses = {
+    /**
+     * Response List Agreement Agreement Get
+     *
+     * Successful Response
+     */
+    200: Array<RatedAttempt>;
+};
+
+export type ListAgreementAgreementGetResponse = ListAgreementAgreementGetResponses[keyof ListAgreementAgreementGetResponses];
 
 export type GetProfileProfileGetData = {
     body?: never;
