@@ -82,6 +82,7 @@ FINISHED = {TaskStatus.DONE, TaskStatus.FAILED}
 POLL_SECONDS = 1.0
 DUPLICATE_WINDOW = timedelta(seconds=10)
 REVIEW_LIMIT = 50
+QUESTION_LIMIT = 50
 
 
 @asynccontextmanager
@@ -158,6 +159,15 @@ class ApprovalOut(OrmModel):
     reason: ApprovalReason
     summary: str
     status: ApprovalStatus
+
+
+class QuestionOut(OrmModel):
+    id: uuid.UUID
+    question: str = Field(validation_alias="summary")
+    status: ApprovalStatus
+    note: str | None
+    created_at: datetime
+    decided_at: datetime | None
 
 
 class GradeOut(OrmModel):
@@ -538,6 +548,18 @@ async def list_reviews() -> list[ReviewOut]:
             )
             for grade, prompt in rows.tuples()
         ]
+
+
+@app.get("/questions", dependencies=[Authorized])
+async def list_questions() -> list[QuestionOut]:
+    async with get_sessionmaker()() as session:
+        questions = await session.scalars(
+            select(Approval)
+            .where(Approval.reason == ApprovalReason.QUESTION)
+            .order_by(Approval.created_at.desc())
+            .limit(QUESTION_LIMIT)
+        )
+        return [QuestionOut.model_validate(question) for question in questions]
 
 
 @app.get("/agreement", dependencies=[Authorized])

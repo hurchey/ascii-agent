@@ -327,6 +327,33 @@ export type ProfileEntryOut = {
 export type ProfileSource = 'console' | 'discord' | 'approval' | 'github' | 'review';
 
 /**
+ * QuestionOut
+ */
+export type QuestionOut = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Question
+     */
+    question: string;
+    status: ApprovalStatus;
+    /**
+     * Note
+     */
+    note: string | null;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Decided At
+     */
+    decided_at: string | null;
+};
+
+/**
  * RatedAttempt
  */
 export type RatedAttempt = {
@@ -824,6 +851,24 @@ export type ListReviewsReviewsGetResponses = {
 };
 
 export type ListReviewsReviewsGetResponse = ListReviewsReviewsGetResponses[keyof ListReviewsReviewsGetResponses];
+
+export type ListQuestionsQuestionsGetData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/questions';
+};
+
+export type ListQuestionsQuestionsGetResponses = {
+    /**
+     * Response List Questions Questions Get
+     *
+     * Successful Response
+     */
+    200: Array<QuestionOut>;
+};
+
+export type ListQuestionsQuestionsGetResponse = ListQuestionsQuestionsGetResponses[keyof ListQuestionsQuestionsGetResponses];
 
 export type ListAgreementAgreementGetData = {
     body?: never;
