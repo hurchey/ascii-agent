@@ -373,6 +373,28 @@
         }
       }
     },
+    "/questions": {
+      "get": {
+        "summary": "List Questions",
+        "operationId": "list_questions_questions_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/QuestionOut"
+                  },
+                  "type": "array",
+                  "title": "Response List Questions Questions Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/agreement": {
       "get": {
         "summary": "List Agreement",
@@ -1226,6 +1248,60 @@
           "review"
         ],
         "title": "ProfileSource"
+      },
+      "QuestionOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "question": {
+            "type": "string",
+            "title": "Question"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ApprovalStatus"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "question",
+          "status",
+          "note",
+          "created_at",
+          "decided_at"
+        ],
+        "title": "QuestionOut"
       },
       "RatedAttempt": {
         "properties": {

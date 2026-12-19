@@ -194,6 +194,18 @@ export const zProfileEntryOut = z.object({
 });
 
 /**
+ * QuestionOut
+ */
+export const zQuestionOut = z.object({
+    id: z.uuid(),
+    question: z.string(),
+    status: zApprovalStatus,
+    note: z.string().nullable(),
+    created_at: z.iso.datetime(),
+    decided_at: z.iso.datetime().nullable()
+});
+
+/**
  * RatedAttempt
  */
 export const zRatedAttempt = z.object({
@@ -458,6 +470,13 @@ export const zWaitlistStatusWaitlistStatusGetResponse = zWaitlistStatusOut;
  * Successful Response
  */
 export const zListReviewsReviewsGetResponse = z.array(zReviewOut);
+
+/**
+ * Response List Questions Questions Get
+ *
+ * Successful Response
+ */
+export const zListQuestionsQuestionsGetResponse = z.array(zQuestionOut);
 
 /**
  * Response List Agreement Agreement Get
