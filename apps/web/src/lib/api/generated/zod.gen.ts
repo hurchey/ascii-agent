@@ -20,7 +20,8 @@ export const zApprovalReason = z.enum([
     'spend',
     'create_agent',
     'secrets',
-    'give_up'
+    'give_up',
+    'question'
 ]);
 
 /**
@@ -190,6 +191,18 @@ export const zProfileEntryOut = z.object({
     content: z.string(),
     source: zProfileSource,
     created_at: z.iso.datetime()
+});
+
+/**
+ * RatedAttempt
+ */
+export const zRatedAttempt = z.object({
+    task_id: z.uuid(),
+    task_prompt: z.string(),
+    rated_at: z.iso.datetime(),
+    reviewer_score: z.int(),
+    eric_score: z.int(),
+    agreed: z.boolean()
 });
 
 /**
@@ -445,6 +458,13 @@ export const zWaitlistStatusWaitlistStatusGetResponse = zWaitlistStatusOut;
  * Successful Response
  */
 export const zListReviewsReviewsGetResponse = z.array(zReviewOut);
+
+/**
+ * Response List Agreement Agreement Get
+ *
+ * Successful Response
+ */
+export const zListAgreementAgreementGetResponse = z.array(zRatedAttempt);
 
 /**
  * Response Get Profile Profile Get
