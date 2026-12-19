@@ -14,12 +14,13 @@ import {
   listAgents,
   listAgreement,
   listGoals,
+  listQuestions,
   listReviews,
   listTasks,
 } from "@/lib/agent-api";
-import type { AgentStatus, ProfileSource } from "@/lib/api/generated";
+import type { AgentStatus, ProfileSource, QuestionOut } from "@/lib/api/generated";
 import { requireOwner } from "@/lib/session";
-import { createGoalAction, createTaskAction } from "./actions";
+import { answerAction, createGoalAction, createTaskAction } from "./actions";
 import { GoalButtons } from "./goal-buttons";
 
 export const metadata: Metadata = {
@@ -57,6 +58,11 @@ export default function ConsolePage({ searchParams }: PageProps<"/console">) {
           />
         </form>
       </Section>
+      <Section title="Questions from agents">
+        <Suspense fallback={<Loading />}>
+          <Questions />
+        </Suspense>
+      </Section>
       <Section title="Tasks">
         <Suspense fallback={<Loading />}>
           <Tasks />
@@ -88,6 +94,69 @@ export default function ConsolePage({ searchParams }: PageProps<"/console">) {
         </Suspense>
       </Section>
     </Page>
+  );
+}
+
+type AnswerProps = { question: QuestionOut; label: string; className: string };
+
+function Answer({ question, label, className }: AnswerProps) {
+  return (
+    <div className="flex gap-col">
+      <span className={`w-[5ch] shrink-0 ${className}`}>[{label}]</span>
+      <span>
+        {question.question}
+        {question.note && <span className="block text-dim">{question.note}</span>}
+      </span>
+    </div>
+  );
+}
+
+function QuestionItem({ question }: { question: QuestionOut }) {
+  switch (question.status) {
+    case "pending":
+      return (
+        <form action={answerAction} className="flex gap-col">
+          <input type="hidden" name="approvalId" value={question.id} />
+          <span className="w-[5ch] shrink-0 text-warning">[?]</span>
+          <div className="flex min-w-0 flex-1 flex-col">
+            <p>{question.question}</p>
+            <PromptInput name="note" aria-label="Note" placeholder="add a note (optional)..." />
+            <div className="flex gap-x-[2ch]">
+              <Button type="submit" name="decision" value="approve">
+                yes
+              </Button>
+              <Button type="submit" name="decision" value="reject">
+                no
+              </Button>
+            </div>
+          </div>
+        </form>
+      );
+    case "approved":
+      return <Answer question={question} label="yes" className="text-success" />;
+    case "rejected":
+      return <Answer question={question} label="no" className="text-error" />;
+    default: {
+      const unhandled: never = question.status;
+      throw new Error(`Unhandled question status ${unhandled}`);
+    }
+  }
+}
+
+async function Questions() {
+  await requireOwner();
+  const questions = await listQuestions();
+  if (questions.length === 0) return <p className="text-dim">no questions from other agents yet</p>;
+  const pending = questions.filter((question) => question.status === "pending");
+  const answered = questions.filter((question) => question.status !== "pending");
+  return (
+    <ul className="flex flex-col gap-row">
+      {[...pending, ...answered].map((question) => (
+        <li key={question.id}>
+          <QuestionItem question={question} />
+        </li>
+      ))}
+    </ul>
   );
 }
 
