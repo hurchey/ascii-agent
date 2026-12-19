@@ -12,6 +12,7 @@ dependencies = [
     "beautifulsoup4>=4.15.0",
     "fastapi>=0.165.0",
     "httpx>=0.29.0",
+    "mcp>=2.3.0",
     "openai-agents[vercel]>=0.24.0",
     "pydantic-settings>=2.16.3",
     "pydantic[email]>=2.14.4",

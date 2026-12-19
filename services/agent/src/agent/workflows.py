@@ -24,7 +24,7 @@ with workflow.unsafe.imports_passed_through():
     from agents.tool_context import ToolContext
     from temporalio.openai_agents.workflow import temporal_sandbox_client
 
-    from agent import activities, comparisons, evals, router, specialists, team
+    from agent import activities, comparisons, evals, recall, router, specialists, team
     from agent.models import (
         AgentStatus,
         ApprovalReason,
@@ -78,6 +78,8 @@ TOOL_LOG_LIMIT = 300
 USAGE_PER_MODEL_CALL = "usage-per-model-call"
 # Histories recorded before this patch always ran the built-in worker on the configured model.
 AGENT_DEFINITIONS = "agent-definitions"
+# Histories recorded before this patch planned without a past run.
+RECALL_PAST_RUN = "recall-past-run"
 # The sandbox holds a GitHub token, so it may only reach GitHub and package registries.
 SANDBOX_ALLOWED_HOSTS = [
     "github.com",
@@ -175,6 +177,10 @@ def work_brief(prompt: str, plan_text: str) -> str:
     return f"Request:\n{prompt}\n\nPlan:\n{plan_text}"
 
 
+def with_recall(text: str, note: str | None) -> str:
+    return f"{text}\n\n{note}" if note else text
+
+
 def learned_message(entries: list[str]) -> str:
     return "learned:\n" + "\n".join(entries) if entries else "learned nothing new"
 
@@ -247,6 +253,12 @@ class TaskWorkflow:
         self._ratings: list[HumanRating] = []
         if workflow.patched("reviewer-ratings"):
             self._ratings = await run_activity(activities.load_human_ratings)
+        self._recall: str | None = None
+        if workflow.patched(RECALL_PAST_RUN):
+            recalled = await run_activity(recall.recall_run, prompt)
+            if recalled is not None:
+                self._recall = recalled.note
+                await self._event(EventKind.LOG, f"recalled past run {recalled.task_id}")
 
         models = self._input.models
         self._worker_model = models.worker
@@ -255,7 +267,7 @@ class TaskWorkflow:
             team.planner(
                 models.planner, models.reviewer, self._profile, self._input.allowed_repos, active
             ),
-            prompt,
+            with_recall(prompt, self._recall),
             Plan,
         )
         plan_text = "\n".join([plan.summary, *(f"{i}. {s}" for i, s in enumerate(plan.steps, 1))])
@@ -331,7 +343,7 @@ class TaskWorkflow:
         feedback: str | None,
         pr_url: str | None,
     ) -> tuple[str, str | None]:
-        brief = work_brief(prompt, plan_text)
+        brief = with_recall(work_brief(prompt, plan_text), self._recall)
         if feedback:
             brief += f"\n\nReviewer feedback on the last attempt:\n{feedback}"
         models = self._input.models

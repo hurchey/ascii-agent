@@ -1,4 +1,3 @@
-import os
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from typing import Any
@@ -9,8 +8,7 @@ import pytest
 
 from agent import api
 from agent.comparisons import save_alternative
-from agent.config import get_settings
-from agent.db import get_engine, get_sessionmaker
+from agent.db import get_sessionmaker
 from agent.models import Comparison, ComparisonStatus, Task, TaskKind, TaskSource, TaskStatus
 from agent.schemas import (
     AlternativeInput,
@@ -52,16 +50,7 @@ class FakeTemporal:
 
 
 @pytest.fixture
-async def agent_api(
-    monkeypatch: pytest.MonkeyPatch, settings_env: None
-) -> AsyncIterator[tuple[httpx.AsyncClient, FakeTemporal]]:
-    database_url = os.environ.get("TEST_DATABASE_URL")
-    if database_url is None:
-        pytest.skip("TEST_DATABASE_URL is not set")
-    monkeypatch.setenv("DATABASE_URL", database_url)
-    get_settings.cache_clear()
-    get_engine.cache_clear()
-    get_sessionmaker.cache_clear()
+async def agent_api(test_database: None) -> AsyncIterator[tuple[httpx.AsyncClient, FakeTemporal]]:
     temporal = FakeTemporal()
     api.app.dependency_overrides[api.temporal] = lambda: temporal
     transport = httpx.ASGITransport(api.app)
@@ -71,9 +60,6 @@ async def agent_api(
     ) as client:
         yield client, temporal
     api.app.dependency_overrides.clear()
-    await get_engine().dispose()
-    get_engine.cache_clear()
-    get_sessionmaker.cache_clear()
 
 
 async def add_task(kind: TaskKind, status: TaskStatus) -> UUID:

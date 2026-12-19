@@ -18,8 +18,8 @@ from agent import team
 from agent.activities import gateway_client
 from agent.config import get_settings
 from agent.db import get_sessionmaker
-from agent.models import Grade, Grader, TaskKind
-from agent.schemas import Plan, Review
+from agent.models import Grade, Grader, Task, TaskKind
+from agent.schemas import Plan, RatedAttempt, Review
 
 REPOS = ["hurchey/ascii-agent"]
 SPECIALIST_CASES = 3
@@ -44,22 +44,39 @@ PLANNER_CASES = [
 ]
 
 
-async def reviewer_agreement() -> None:
+async def rated_attempts() -> list[RatedAttempt]:
     reviewer = aliased(Grade)
     human = aliased(Grade)
     statement = (
-        select(reviewer.passed, reviewer.score, human.passed, human.score)
-        .join(human, (human.task_id == reviewer.task_id) & (human.attempt == reviewer.attempt))
+        select(Task.prompt, reviewer, human)
+        .join(human, human.task_id == Task.id)
+        .join(reviewer, (reviewer.task_id == human.task_id) & (reviewer.attempt == human.attempt))
         .where(reviewer.grader == Grader.REVIEWER, human.grader == Grader.HUMAN)
+        .order_by(human.id)
     )
     async with get_sessionmaker()() as session:
-        rows = (await session.execute(statement)).all()
-    if not rows:
+        rows = (await session.execute(statement)).tuples()
+        return [
+            RatedAttempt(
+                task_id=eric.task_id,
+                task_prompt=prompt,
+                rated_at=eric.created_at,
+                reviewer_score=bot.score,
+                eric_score=eric.score,
+                agreed=bot.passed == eric.passed,
+            )
+            for prompt, bot, eric in rows
+        ]
+
+
+async def reviewer_agreement() -> None:
+    attempts = await rated_attempts()
+    if not attempts:
         print("reviewer agreement: no tasks have both a reviewer grade and a rating from Eric")
         return
-    agreed = sum(bot_passed == eric_passed for bot_passed, _, eric_passed, _ in rows)
-    gap = sum(bot_score - eric_score for _, bot_score, _, eric_score in rows) / len(rows)
-    print(f"reviewer agreement: {agreed}/{len(rows)} on pass or fail")
+    agreed = sum(attempt.agreed for attempt in attempts)
+    gap = sum(attempt.reviewer_score - attempt.eric_score for attempt in attempts) / len(attempts)
+    print(f"reviewer agreement: {agreed}/{len(attempts)} on pass or fail")
     print(f"mean score gap, reviewer minus Eric: {gap:+.2f}")
 
 

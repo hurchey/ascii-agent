@@ -1,3 +1,4 @@
+from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Any
 from uuid import UUID
@@ -161,7 +162,8 @@ class EventInput(BaseModel):
 
 
 class UsageInput(BaseModel):
-    task_id: UUID
+    # Recall from an MCP client embeds prompts outside any task.
+    task_id: UUID | None
     model: str
     input_tokens: int
     output_tokens: int
@@ -247,3 +249,17 @@ class ComparisonInput(BaseModel):
 class AlternativeInput(BaseModel):
     comparison_id: UUID
     alternative: str
+
+
+class RecalledRun(BaseModel):
+    task_id: UUID
+    note: str
+
+
+class RatedAttempt(BaseModel):
+    task_id: UUID
+    task_prompt: str
+    rated_at: datetime
+    reviewer_score: int
+    eric_score: int
+    agreed: bool

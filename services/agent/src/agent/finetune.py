@@ -29,7 +29,16 @@ from sqlalchemy.orm import selectinload
 
 from agent.config import get_settings
 from agent.db import get_sessionmaker
-from agent.models import Approval, ApprovalStatus, Grade, Grader, Task, TaskKind, TaskSource
+from agent.models import (
+    Approval,
+    ApprovalReason,
+    ApprovalStatus,
+    Grade,
+    Grader,
+    Task,
+    TaskKind,
+    TaskSource,
+)
 
 TOGETHER_API = "https://api.together.ai/v1"
 BASE_MODEL = "meta-llama/Meta-Llama-3.1-8B-Instruct-Reference"
@@ -197,7 +206,23 @@ def approval_request(task: Task, approval: Approval) -> str:
     return f"Your agent asks: {approval.summary}\n\nThe request was:\n{task.prompt}"
 
 
-def sft_examples(tasks: Iterable[Task]) -> list[SftExample]:
+def question_request(question: Approval) -> str:
+    return f"An agent working for you asks: {question.summary}"
+
+
+def decision_sft(request: str, approval: Approval) -> list[SftExample]:
+    chosen = decision(approval)
+    if chosen is None or not approval.note:
+        return []
+    return [sft(request, f"{chosen[0]} {approval.note}")]
+
+
+def decision_pairs(request: str, approval: Approval) -> list[PreferencePair]:
+    chosen = decision(approval)
+    return [] if chosen is None else [preference(request, *chosen)]
+
+
+def sft_examples(tasks: Iterable[Task], questions: Iterable[Approval]) -> list[SftExample]:
     # Results and plans are never read: results can quote web pages, the same reason the
     # learner never sees them.
     examples = []
@@ -208,21 +233,19 @@ def sft_examples(tasks: Iterable[Task]) -> list[SftExample]:
         if grade is not None and grade.feedback:
             examples.append(sft(grade_request(task), f"{grade.score}/5. {grade.feedback}"))
         for approval in task.approvals:
-            chosen = decision(approval)
-            if chosen is not None and approval.note:
-                examples.append(
-                    sft(approval_request(task, approval), f"{chosen[0]} {approval.note}")
-                )
+            examples.extend(decision_sft(approval_request(task, approval), approval))
+    for question in questions:
+        examples.extend(decision_sft(question_request(question), question))
     return examples
 
 
-def approval_pairs(tasks: Iterable[Task]) -> list[PreferencePair]:
+def approval_pairs(tasks: Iterable[Task], questions: Iterable[Approval]) -> list[PreferencePair]:
     pairs = []
     for task in tasks:
         for approval in task.approvals:
-            chosen = decision(approval)
-            if chosen is not None:
-                pairs.append(preference(approval_request(task, approval), *chosen))
+            pairs.extend(decision_pairs(approval_request(task, approval), approval))
+    for question in questions:
+        pairs.extend(decision_pairs(question_request(question), question))
     return pairs
 
 
@@ -241,8 +264,8 @@ def grade_pairs(tasks: Iterable[Task]) -> list[PreferencePair]:
     return pairs
 
 
-def preference_pairs(tasks: list[Task]) -> list[PreferencePair]:
-    return approval_pairs(tasks) + grade_pairs(tasks)
+def preference_pairs(tasks: list[Task], questions: list[Approval]) -> list[PreferencePair]:
+    return approval_pairs(tasks, questions) + grade_pairs(tasks)
 
 
 def repo_root() -> Path:
@@ -265,10 +288,15 @@ def write_jsonl(path: Path, rows: Iterable[SftExample] | Iterable[PreferencePair
     print(f"wrote {len(lines)} examples to {path}")
 
 
-def write_datasets(directory: Path, tasks: list[Task], github: Sequence[SftExample] = ()) -> None:
+def write_datasets(
+    directory: Path,
+    tasks: list[Task],
+    github: Sequence[SftExample] = (),
+    questions: Sequence[Approval] = (),
+) -> None:
     directory.mkdir(parents=True, exist_ok=True)
-    write_jsonl(directory / SFT_FILE, [*sft_examples(tasks), *github])
-    write_jsonl(directory / DPO_FILE, preference_pairs(tasks))
+    write_jsonl(directory / SFT_FILE, [*sft_examples(tasks, questions), *github])
+    write_jsonl(directory / DPO_FILE, preference_pairs(tasks, list(questions)))
 
 
 async def load_tasks() -> list[Task]:
@@ -279,6 +307,16 @@ async def load_tasks() -> list[Task]:
             .order_by(Task.created_at)
         )
         return list(tasks)
+
+
+async def load_questions() -> list[Approval]:
+    async with get_sessionmaker()() as session:
+        questions = await session.scalars(
+            select(Approval)
+            .where(Approval.reason == ApprovalReason.QUESTION)
+            .order_by(Approval.created_at)
+        )
+        return list(questions)
 
 
 def skip_reason(text: str, mine: bool, seen: set[str]) -> Skip | None:
@@ -425,7 +463,7 @@ async def export(directory: Path, github: bool) -> None:
     if github:
         async with github_client() as client:
             writing = await github_writing(client)
-    write_datasets(resolved, await load_tasks(), writing)
+    write_datasets(resolved, await load_tasks(), writing, await load_questions())
 
 
 async def get_json(client: httpx.AsyncClient, path: str) -> dict[str, Any]:

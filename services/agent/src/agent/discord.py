@@ -147,8 +147,11 @@ async def post_followup(token: str, content: str) -> None:
         response.raise_for_status()
 
 
-async def send_approval_dm(approval_id: UUID, task_id: UUID, summary: str) -> None:
+async def send_approval_dm(approval_id: UUID, task_id: UUID | None, summary: str) -> None:
     buttons = decision_buttons(f"{APPROVE}:{approval_id}", f"{REJECT}:{approval_id}")
+    if task_id is None:
+        await send_owner_dm(f"**an agent asks**\n{summary}", buttons)
+        return
     buttons.append({"type": 2, "style": 5, "label": "open in console", "url": task_url(task_id)})
     await send_owner_dm(f"**needs you**\n{summary}", buttons)
 
