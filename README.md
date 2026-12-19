@@ -20,7 +20,7 @@ Built in public.
 - Main agent: plans each task, hands it to a coder, a researcher, or a specialist agent it created, picks a cheap or strong model for the work, and has a different model review the result.
 - Discord bot: sends me approval requests with Approve and Reject buttons, and takes quick commands like `/task` and `/status`. `/say` shows me a private preview, then posts the message as the bot in that chat when I press send.
 - Personal model: a profile of my preferences that every agent uses, and later a fine-tuned model that writes and judges like me.
-- MCP server: agents in Cursor, Claude Code, and other tools can read my preferences, recall past runs that worked, and ask me questions on Discord. My answers become training data.
+- MCP server: agents in Cursor, Claude Code, and other tools can read my preferences, recall past runs that worked, and ask me questions that I answer on Discord or in the console. My answers become training data.
 
 ## Direction
 
@@ -80,7 +80,7 @@ See [docs/architecture.md](docs/architecture.md) for how the parts fit together.
   - [x] MCP server: preferences, recall, and questions answered on Discord
   - [x] Recall benchmark on a local copy of the database
   - [ ] Recall that helps on every benchmark prompt
-  - [ ] Show questions from other agents in the console
+  - [x] Show questions from other agents in the console
 - [ ] Phase 6: multi-user product
   - [x] Landing page redesign and waitlist
   - [x] GitHub sign-in for everyone, with invites approved from Discord

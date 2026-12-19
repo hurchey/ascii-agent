@@ -52,6 +52,7 @@ flowchart LR
 ### Agent API
 
 - A FastAPI app on Railway. The Temporal worker runs in the same process.
+- Railway deploys `services/agent` from `main` automatically after CI passes.
 - Every route except `/health` and Discord interactions requires the shared API secret.
 - Starts Temporal workflows for new tasks, and streams task events as server-sent events.
 - Creates a Temporal schedule for each goal, and pauses, resumes, or deletes it with the goal.
@@ -163,7 +164,8 @@ From phase 5, agents in Cursor, Claude Code, and other tools can use my judgment
 - `get_answer` returns my answer to that id, or says I have not answered.
 - A database check keeps questions and tasks apart: an approval has no task exactly when it is a question.
 - Answering a question updates it directly. A task approval still signals its workflow. Either way, a second answer gets a 409.
-- Answered questions go into the fine-tune export like task approvals. The console does not show questions yet.
+- Answered questions go into the fine-tune export like task approvals.
+- `GET /questions` returns the newest 50 questions. The console lists them with pending ones first. I can answer a pending question there with yes or no and an optional note, which `get_answer` passes on.
 
 ## Self-improvement
 
@@ -241,7 +243,7 @@ What one record yields today:
 | Answered question from another agent | 1 if it has a note | 1 |
 | Pending approval, reviewer grade, event, profile entry | 0 | 0 |
 
-The console and Discord buttons send no approval notes yet, so approval notes add almost nothing for now.
+Only console answers to questions from other agents can carry a note. Discord buttons and task approvals in the console send none, so notes add little for now.
 
 `export DIRECTORY --github` also adds my writing from GitHub to `sft.jsonl`. It reads every repo I own, public and private, with the token in `GH_TOKEN`. The default export does not touch GitHub.
 
