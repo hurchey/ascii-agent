@@ -69,6 +69,17 @@ export async function decideAction(formData: FormData) {
   redirect(`/console/tasks/${taskId}`);
 }
 
+const AnswerForm = DecisionForm.omit({ taskId: true }).extend({
+  note: z.string().trim().max(4_000),
+});
+
+export async function answerAction(formData: FormData) {
+  await requireOwner();
+  const { approvalId, decision, note } = AnswerForm.parse(Object.fromEntries(formData));
+  await decideApproval(approvalId, decision === "approve", note || undefined);
+  refresh();
+}
+
 const CompareForm = z.object({ taskId: z.uuid() });
 
 const ChoiceForm = z.object({

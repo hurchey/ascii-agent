@@ -7,6 +7,7 @@ import type {
   GoalOut,
   GoalStatus,
   ProfileEntryOut,
+  QuestionOut,
   RatedAttempt,
   ReviewOut,
   TaskDetail,
@@ -18,6 +19,7 @@ import {
   zGoalDetail,
   zGoalOut,
   zProfileEntryOut,
+  zQuestionOut,
   zRatedAttempt,
   zReviewOut,
   zTaskDetail,
@@ -66,10 +68,14 @@ export async function createTask(prompt: string): Promise<TaskSummary> {
   return zTaskSummary.parse(await response.json());
 }
 
-export async function decideApproval(approvalId: string, approved: boolean): Promise<void> {
+export async function decideApproval(
+  approvalId: string,
+  approved: boolean,
+  note?: string,
+): Promise<void> {
   await call(`/approvals/${approvalId}`, {
     method: "POST",
-    body: JSON.stringify({ approved }),
+    body: JSON.stringify({ approved, note }),
   });
 }
 
@@ -118,6 +124,11 @@ export async function setGoalStatus(id: string, status: GoalStatus): Promise<voi
 export async function listReviews(): Promise<ReviewOut[]> {
   const response = await call("/reviews");
   return z.array(zReviewOut).parse(await response.json());
+}
+
+export async function listQuestions(): Promise<QuestionOut[]> {
+  const response = await call("/questions");
+  return z.array(zQuestionOut).parse(await response.json());
 }
 
 export async function listAgreement(): Promise<RatedAttempt[]> {
