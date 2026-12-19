@@ -36,8 +36,11 @@ from agent.discord import (
     task_url,
     verify_signature,
 )
+from agent.evals import rated_attempts
 from agent.goals import change_schedule, schedule_goal
 from agent.improve import schedule_improvement
+from agent.mcp_server import mcp_app
+from agent.mcp_server import server as mcp_server
 from agent.models import (
     AgentDefinition,
     AgentStatus,
@@ -68,6 +71,7 @@ from agent.schemas import (
     ComparisonTask,
     Decision,
     Learning,
+    RatedAttempt,
     comparison_workflow_id,
     task_workflow_id,
 )
@@ -88,7 +92,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     worker = build_worker(client, settings)
     app.state.temporal = client
     worker_task = asyncio.create_task(worker.run())
-    yield
+    async with mcp_server.session_manager.run():
+        yield
     await worker.shutdown()
     await worker_task
 
@@ -96,6 +101,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(
     title="ascii-agent", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None
 )
+app.mount("/mcp", mcp_app())
 
 
 @app.middleware("http")
@@ -331,6 +337,19 @@ async def fail_unstarted_task(task_id: uuid.UUID, error: RPCError) -> None:
         )
 
 
+async def answer_question(approval_id: uuid.UUID, decision: DecisionIn) -> None:
+    status = ApprovalStatus.APPROVED if decision.approved else ApprovalStatus.REJECTED
+    async with get_sessionmaker().begin() as session:
+        answered = await session.scalar(
+            update(Approval)
+            .where(Approval.id == approval_id, Approval.status == ApprovalStatus.PENDING)
+            .values(status=status, note=decision.note, decided_at=func.now())
+            .returning(Approval.id)
+        )
+    if answered is None:
+        raise HTTPException(status_code=409, detail="Question already answered")
+
+
 async def decide(client: Client, approval_id: uuid.UUID, decision: DecisionIn) -> None:
     async with get_sessionmaker()() as session:
         approval = await session.get(Approval, approval_id)
@@ -338,6 +357,9 @@ async def decide(client: Client, approval_id: uuid.UUID, decision: DecisionIn) -
         raise HTTPException(status_code=404, detail="Approval not found")
     if approval.status != ApprovalStatus.PENDING:
         raise HTTPException(status_code=409, detail=f"Approval already {approval.status}")
+    if approval.task_id is None:
+        await answer_question(approval_id, decision)
+        return
     handle = client.get_workflow_handle(task_workflow_id(approval.task_id))
     await handle.signal(
         TaskWorkflow.decide,
@@ -516,6 +538,11 @@ async def list_reviews() -> list[ReviewOut]:
             )
             for grade, prompt in rows.tuples()
         ]
+
+
+@app.get("/agreement", dependencies=[Authorized])
+async def list_agreement() -> list[RatedAttempt]:
+    return await rated_attempts()
 
 
 @app.get("/profile", dependencies=[Authorized])

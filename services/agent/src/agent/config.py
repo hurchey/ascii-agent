@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     ai_gateway_api_key: SecretStr
     github_token: SecretStr
     agent_api_secret: SecretStr
+    mcp_secret: SecretStr
     discord_application_id: str
     discord_public_key: str
     discord_bot_token: SecretStr
@@ -27,6 +28,7 @@ class Settings(BaseSettings):
     reviewer_model: str = "openai/gpt-6.2-sol"
     search_model: str = "perplexity/sonar"
     cheap_model: str = "openai/gpt-6-luna"
+    embedding_model: str = "openai/text-embedding-3-small"
     together_api_key: SecretStr | None = None
 
 

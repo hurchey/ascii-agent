@@ -46,6 +46,7 @@ from agent.schemas import (
     HumanRating,
     Plan,
     ProfileUpdate,
+    RecalledRun,
     Review,
     RouteInput,
     TaskSnapshot,
@@ -91,6 +92,7 @@ class FakeActivities:
         self.sent: list[str] = []
         self.alternatives: list[AlternativeInput] = []
         self.failed_comparisons: list[UUID] = []
+        self.recalled: RecalledRun | None = None
 
     @activity.defn(name="create_goal_task")
     async def create_goal_task(self, request: GoalTaskInput) -> WorkflowInput | None:
@@ -183,6 +185,10 @@ class FakeActivities:
     async def fail_comparison(self, comparison_id: UUID) -> None:
         self.failed_comparisons.append(comparison_id)
 
+    @activity.defn(name="recall_run")
+    async def recall_run(self, prompt: str) -> RecalledRun | None:
+        return self.recalled
+
     def all(self) -> list[Callable[..., Any]]:
         return [
             self.create_goal_task,
@@ -206,7 +212,19 @@ class FakeActivities:
             self.set_agent_status,
             self.save_alternative,
             self.fail_comparison,
+            self.recall_run,
         ]
+
+
+class RecordingModel(TestModel):
+    def __init__(self, responses: list[ModelResponse]) -> None:
+        remaining = iter(responses)
+        super().__init__(lambda: next(remaining))
+        self.inputs: list[str] = []
+
+    async def get_response(self, *args: Any, **kwargs: Any) -> ModelResponse:
+        self.inputs.append(str(kwargs["input"]))
+        return await super().get_response(*args, **kwargs)
 
 
 def planner_only(plan: Plan) -> TestModel:
@@ -311,6 +329,23 @@ async def test_research_task_prices_every_model_call_and_logs_tools(
         'researcher web_search {"query": "temporal"}',
     ]
     assert fakes.updates[-1].status == TaskStatus.DONE
+
+
+async def test_recalled_run_reaches_the_planner_and_worker_but_not_the_reviewer(
+    temporal: WorkflowEnvironment,
+) -> None:
+    fakes = FakeActivities(spent=0)
+    past_task = uuid4()
+    fakes.recalled = RecalledRun(task_id=past_task, note="Last time one web_search was enough.")
+    model = RecordingModel([plan_response(research_plan()), *research_work()])
+    async with start(temporal, fakes, model) as handle:
+        await handle.result()
+
+    planner_input, worker_input, _, reviewer_input = model.inputs
+    assert "Last time one web_search was enough." in planner_input
+    assert "Last time one web_search was enough." in worker_input
+    assert "Last time one web_search was enough." not in reviewer_input
+    assert logs(fakes)[0] == f"recalled past run {past_task}"
 
 
 async def test_rejecting_the_spend_cap_fails_before_any_model_call(

@@ -14,6 +14,7 @@ from temporalio.worker import Worker
 from agent.activities import ACTIVITIES, RETRY_POLICY, gateway_client
 from agent.comparisons import COMPARISON_ACTIVITIES
 from agent.config import Settings
+from agent.recall import RECALL_ACTIVITIES
 from agent.router import choose_worker_model
 from agent.specialists import SPECIALIST_ACTIVITIES
 from agent.workflows import (
@@ -57,6 +58,7 @@ def build_worker(client: Client, settings: Settings) -> Worker:
             *ACTIVITIES,
             *SPECIALIST_ACTIVITIES,
             *COMPARISON_ACTIVITIES,
+            *RECALL_ACTIVITIES,
             choose_worker_model,
         ],
     )

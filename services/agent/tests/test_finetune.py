@@ -132,6 +132,30 @@ def test_export_writes_owner_text_in_together_formats(tmp_path: Path) -> None:
     ]
 
 
+def test_export_learns_from_questions_eric_answered(tmp_path: Path) -> None:
+    answered = Approval(
+        reason=ApprovalReason.QUESTION,
+        summary="Use Postgres for the cache?",
+        status=ApprovalStatus.REJECTED,
+        note="Use Redis.",
+    )
+    pending = approval(ApprovalReason.QUESTION, ApprovalStatus.PENDING)
+    finetune.write_datasets(tmp_path, [], questions=[answered, pending])
+
+    sft = read_jsonl(tmp_path / "sft.jsonl")
+    assert [example["messages"][1:] for example in sft] == [
+        [
+            {
+                "role": "user",
+                "content": "An agent working for you asks: Use Postgres for the cache?",
+            },
+            {"role": "assistant", "content": "Reject. Use Redis."},
+        ]
+    ]
+    dpo = read_jsonl(tmp_path / "dpo.jsonl")
+    assert [pair["preferred_output"][0]["content"] for pair in dpo] == ["Reject."]
+
+
 def test_export_leaves_out_results_plans_and_reviewer_feedback(tmp_path: Path) -> None:
     finetune.write_datasets(tmp_path, TASKS)
 
@@ -171,8 +195,12 @@ async def test_export_without_github_needs_no_token(
     async def load_tasks() -> list[Task]:
         return TASKS
 
+    async def load_questions() -> list[Approval]:
+        return []
+
     monkeypatch.delenv("GH_TOKEN", raising=False)
     monkeypatch.setattr(finetune, "load_tasks", load_tasks)
+    monkeypatch.setattr(finetune, "load_questions", load_questions)
     await finetune.export(tmp_path, github=False)
 
     sft = read_jsonl(tmp_path / "sft.jsonl")

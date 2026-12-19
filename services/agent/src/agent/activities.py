@@ -111,6 +111,8 @@ async def model_prices(model: str) -> tuple[Decimal, Decimal]:
             pricing = entry.get("pricing") or {}
             if "input" in pricing and "output" in pricing:
                 _prices[entry["id"]] = (Decimal(pricing["input"]), Decimal(pricing["output"]))
+            elif "input" in pricing and entry.get("type") == "embedding":
+                _prices[entry["id"]] = (Decimal(pricing["input"]), Decimal(0))
     if model not in _prices:
         raise ApplicationError(f"AI Gateway lists no price for {model}", non_retryable=True)
     return _prices[model]
@@ -316,7 +318,7 @@ async def spend_today() -> float:
         return float(total or 0)
 
 
-async def save_model_call(usage: UsageInput, key: str) -> None:
+async def save_model_call(usage: UsageInput, key: str | None) -> None:
     input_price, output_price = await model_prices(usage.model)
     await insert_once(
         insert(ModelCall).values(

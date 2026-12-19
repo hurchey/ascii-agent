@@ -47,6 +47,7 @@ class ApprovalReason(StrEnum):
     CREATE_AGENT = "create_agent"
     SECRETS = "secrets"
     GIVE_UP = "give_up"
+    QUESTION = "question"
 
 
 class ApprovalStatus(StrEnum):
@@ -140,9 +141,12 @@ class TaskEvent(Base):
 
 class Approval(Base):
     __tablename__ = "approvals"
+    __table_args__ = (
+        CheckConstraint("(reason = 'question') = (task_id IS NULL)", name="question_has_no_task"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    task_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"))
+    task_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"))
     reason: Mapped[ApprovalReason] = mapped_column(_text_enum(ApprovalReason))
     summary: Mapped[str]
     status: Mapped[ApprovalStatus] = mapped_column(
