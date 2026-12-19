@@ -164,7 +164,7 @@ From phase 5, agents in Cursor, Claude Code, and other tools can use my judgment
 - A database check keeps questions and tasks apart: an approval has no task exactly when it is a question.
 - Answering a question updates it directly. A task approval still signals its workflow. Either way, a second answer gets a 409.
 - Answered questions go into the fine-tune export like task approvals.
-- `GET /questions` returns the newest 50 questions. The console lists them with pending ones first. I can answer a pending question there with yes or no and an optional note, which `get_answer` passes on.
+- `GET /questions` returns up to 50 questions: pending ones first, then answered ones, each newest first. Old pending questions never drop off the list. I can answer a pending question there with yes or no and an optional note, which `get_answer` passes on.
 
 ## Self-improvement
 
