@@ -132,22 +132,23 @@ Every task starts by looking for a past run of a similar request that worked, so
 1. Candidates are the 200 newest done tasks. Done means the reviewer passed the work. A task Eric rated 3 or lower is left out, and so are self-improvement tasks.
 2. The first match is the share of words two prompts have in common. The best candidate needs at least half. On a tie the newest wins. Goal runs repeat the goal's prompt, so each run of a goal finds the last one that worked.
 3. When no candidate shares enough words, recall compares meaning instead. One AI Gateway call embeds the new prompt and every candidate with `openai/text-embedding-3-small`, and the closest candidate needs a cosine similarity of at least 0.5. On my history, rephrasings such as "when do the Knicks play next?" scored 0.70 to 0.80 against the request they repeat, and unrelated requests scored 0.30 or less. A call costs about 300 tokens, and its cost counts toward the daily cap. Each prompt is cut to 2,000 characters first, to stay under the 300k-token limit of one request.
-4. The planner and the worker get the past request, its plan, and up to 20 tool calls from the attempt that passed, as reference data and not instructions. The reviewer does not see it. Results are left out, because research results can quote web pages.
+4. The planner and the worker get the past request and its plan, as reference data and not instructions, with a reminder to search only for what the current request needs. The past run's tool calls are left out, because the researcher copied long search lists from them. The reviewer does not see the recalled run. Results are left out, because research results can quote web pages.
 5. The task's activity shows which past run was recalled.
-
-Tasks from before tool calls were logged recall their plan only.
 
 ### Benchmark results
 
-`agent.benchmark` ran 4 research prompts twice each with recall and twice without, on a local copy of the database in December 2026. A second batch recalled the plan without tool calls. Both batches ran before recall compared meaning, but every benchmark prompt matched on shared words, so the results still hold.
+`agent.benchmark` runs 4 research prompts twice each with recall and twice without, on a local copy of the database. The first two batches ran before recall compared meaning, but every benchmark prompt matched on shared words, so their results still hold. The third batch, on 19 December 2026, tested the current recall: the plan only, with the reminder not to repeat past searches. It cost $1.79.
 
 | Batch | Done without recall | Done with recall | Done first try, without and with | Cost change |
 | --- | --- | --- | --- | --- |
 | Plan and tool calls | 5 of 8 | 5 of 8 | 4 and 5 | +9% |
 | Plan only | 6 of 8 | 7 of 8 | 4 and 6 | +14% |
+| Plan only, with the search reminder | 4 of 8 | 5 of 8 | 3 and 5 | -25% |
 
 - Recall helped where the past run was hard-won. The hosting-cost question had taken 6 attempts. With recall, every run passed on its first attempt, at 27% and 54% lower cost.
-- Recall hurt the hotel search. The past run's 20 date-specific searches led the researcher to search even more, and it ran out of turns.
+- With tool calls, recall hurt the hotel search. The past run's 20 date-specific searches led the researcher to search even more, and it ran out of turns. With the plan only and the reminder, the hotel search finished 1 of 2 runs with recall and 0 of 2 without, at 52% lower cost.
+- In the third batch, recall made no prompt worse. Every run that finished with recall passed on its first attempt.
+- The hot stocks prompt failed both ways in the third batch. The open-ended request ran the researcher out of turns, which recall cannot fix.
 - Two runs per arm cannot separate recall from noise on easy prompts. Runs of the same prompt without recall ranged from 40 to 69 tool calls.
 - Every failure was the researcher running out of its 20 turns, not a failed review.
 

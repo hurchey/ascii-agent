@@ -7,6 +7,7 @@ itself and sends no Discord messages. Its answers are not Eric's and would becom
 so it refuses any database that is not on localhost."""
 
 import asyncio
+import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from decimal import Decimal
@@ -33,7 +34,7 @@ from agent.models import (
     TaskSource,
     TaskStatus,
 )
-from agent.recall import TOOL_CALL, recall_run
+from agent.recall import recall_run
 from agent.router import choose_worker_model
 from agent.schemas import ApprovalNotice, Decision, RecalledRun, task_workflow_id
 from agent.specialists import SPECIALIST_ACTIVITIES
@@ -53,6 +54,7 @@ POLL_SECONDS = 5
 WITH_RECALL = "with-recall"
 WITHOUT_RECALL = "without-recall"
 LOCAL_HOSTS = {"localhost", "127.0.0.1"}
+TOOL_CALL = re.compile(r"^\S+ (web_search|fetch_page|exec_command|write_stdin) ")
 
 
 @dataclass(frozen=True)
