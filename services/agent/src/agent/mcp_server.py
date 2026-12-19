@@ -32,7 +32,7 @@ async def get_preferences() -> list[str]:
 
 @server.tool()
 async def recall_past_run(request: str) -> str:
-    """Find a past run of a similar request that passed review, with its plan and tool calls."""
+    """Find a past run of a similar request that passed review, with its plan."""
     recalled = await recall(request, None, None)
     return recalled.note if recalled else "No past run of a similar request passed review."
 

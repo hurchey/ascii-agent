@@ -1,5 +1,5 @@
-from agent.models import EventKind, Task, TaskEvent
-from agent.recall import best_match, closest, passing_steps
+from agent.models import Task
+from agent.recall import best_match, closest, recall_note
 
 
 def task(prompt: str) -> Task:
@@ -32,17 +32,9 @@ def test_request_far_in_meaning_matches_nothing() -> None:
     assert closest([1.0, 0.0], [task("write a haiku")], [[0.2, 1.0]]) is None
 
 
-def test_steps_come_only_from_the_attempt_that_passed() -> None:
-    events = [
-        TaskEvent(kind=EventKind.LOG, message="worker built-in research worker on worker-model"),
-        TaskEvent(kind=EventKind.LOG, message='researcher web_search {"query": "knicks"}'),
-        TaskEvent(kind=EventKind.REVIEW, message="failed 2/5: no dates"),
-        TaskEvent(kind=EventKind.LOG, message='researcher web_search {"query": "knicks schedule"}'),
-        TaskEvent(kind=EventKind.LOG, message='researcher fetch_page {"url": "https://nba.com"}'),
-        TaskEvent(kind=EventKind.REVIEW, message="passed 5/5: good"),
-        TaskEvent(kind=EventKind.LOG, message="learned nothing new"),
-    ]
-    assert passing_steps(events) == [
-        'researcher web_search {"query": "knicks schedule"}',
-        'researcher fetch_page {"url": "https://nba.com"}',
-    ]
+def test_note_gives_the_past_plan_and_no_tool_calls() -> None:
+    past = Task(prompt="search hotels in Shanghai", plan="Find hotels\n1. search booking sites")
+    note = recall_note(past)
+    assert "Past plan:\nFind hotels\n1. search booking sites" in note
+    assert "do not repeat the past run's searches" in note
+    assert "Tool calls" not in note
