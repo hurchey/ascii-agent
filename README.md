@@ -20,6 +20,11 @@ Built in public.
 - Main agent: plans each task, hands it to a coder, a researcher, or a specialist agent it created, picks a cheap or strong model for the work, and has a different model review the result.
 - Discord bot: sends me approval requests with Approve and Reject buttons, and takes quick commands like `/task` and `/status`. `/say` shows me a private preview, then posts the message as the bot in that chat when I press send.
 - Personal model: a profile of my preferences that every agent uses, and later a fine-tuned model that writes and judges like me.
+- MCP server: agents in Cursor, Claude Code, and other tools can read my preferences, recall past runs that worked, and ask me questions on Discord. My answers become training data.
+
+## Direction
+
+Large teams already build general agents that run tasks, so ascii-agent does not compete on that. Its own task runner is the testbed. The product is my judgment: the profile, a reviewer that scores like me, and later a model that predicts my decisions. Any agent tool can use it through MCP. The number that shows whether it works is how often the reviewer agrees with me, shown in the console.
 
 ## ASCII style
 
@@ -68,7 +73,14 @@ See [docs/architecture.md](docs/architecture.md) for how the parts fit together.
   - [ ] First training run
   - [ ] Serve from Modal through AI Gateway Private Inference
   - [ ] Predict which approvals I'd accept
-- [ ] Phase 5: iMessage
+- [ ] Phase 5: my judgment for other agents
+  - [x] Recall past runs of similar requests that passed
+  - [x] Match by meaning when the words differ
+  - [x] Reviewer agreement with my ratings in the console
+  - [x] MCP server: preferences, recall, and questions answered on Discord
+  - [x] Recall benchmark on a local copy of the database
+  - [ ] Recall that helps on every benchmark prompt
+  - [ ] Show questions from other agents in the console
 - [ ] Phase 6: multi-user product
   - [x] Landing page redesign and waitlist
   - [x] GitHub sign-in for everyone, with invites approved from Discord
@@ -95,13 +107,44 @@ uv run alembic upgrade head
 uv run uvicorn agent.api:app --env-file .env --port 8000
 ```
 
-`services/agent/.env` needs `DATABASE_URL`, `AI_GATEWAY_API_KEY`, `GITHUB_TOKEN`, `AGENT_API_SECRET`, `ALLOWED_REPOS`, the Vercel Sandbox values `VERCEL_TOKEN`, `VERCEL_PROJECT_ID`, and `VERCEL_TEAM_ID`, and the Discord values `DISCORD_APPLICATION_ID`, `DISCORD_PUBLIC_KEY`, `DISCORD_BOT_TOKEN`, and `DISCORD_OWNER_ID`. Register the Discord commands once with `uv run python -m agent.discord`.
+`services/agent/.env` needs `DATABASE_URL`, `AI_GATEWAY_API_KEY`, `GITHUB_TOKEN`, `AGENT_API_SECRET`, `MCP_SECRET`, `ALLOWED_REPOS`, the Vercel Sandbox values `VERCEL_TOKEN`, `VERCEL_PROJECT_ID`, and `VERCEL_TEAM_ID`, and the Discord values `DISCORD_APPLICATION_ID`, `DISCORD_PUBLIC_KEY`, `DISCORD_BOT_TOKEN`, and `DISCORD_OWNER_ID`. Register the Discord commands once with `uv run python -m agent.discord`.
 
 `ALLOWED_REPOS` is a JSON list such as `["hurchey/ascii-agent"]`. Code tasks on any other repo fail. Make `GITHUB_TOKEN` a fine-grained token limited to those repos, and protect their default branches, because the coder holds the token inside the sandbox.
 
 `TOGETHER_API_KEY` is optional. Only the fine-tuning train and status commands need it.
 
 Run the evals with `uv run python -m agent.evals`. They report how often the reviewer agrees with my ratings and run the planner on fixed cases. The planner cases call AI Gateway and cost a few cents. New specialist agents get their own eval inside the task that proposes them.
+
+The recall benchmark runs fixed research prompts with recall and without it, and compares attempts, tool calls, tokens, and cost. It answers approvals itself, so it refuses any database that is not on localhost. Copy the database into a local Postgres first, then point `DATABASE_URL` at the copy:
+
+```sh
+uv run --env-file <env file with a localhost DATABASE_URL> python -m agent.benchmark
+```
+
+A full run is 16 research tasks and cost about $1.40 in December 2026.
+
+### Use from other agent tools
+
+The agent service serves MCP at `/mcp/`, with the trailing slash. Every request needs `MCP_SECRET` as a bearer token, so give it a different value from `AGENT_API_SECRET`. In Cursor, add this to `~/.cursor/mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "ascii-agent": {
+      "url": "https://<agent service>/mcp/",
+      "headers": { "Authorization": "Bearer <MCP_SECRET>" }
+    }
+  }
+}
+```
+
+In Claude Code:
+
+```sh
+claude mcp add --transport http ascii-agent https://<agent service>/mcp/ --header "Authorization: Bearer <MCP_SECRET>"
+```
+
+Any other client that supports streamable HTTP and custom headers works the same way.
 
 Fine-tune the personal model with three commands. The directory must be outside the repo.
 
@@ -123,7 +166,7 @@ GH_TOKEN=$(gh auth token) uv run python -m agent.finetune export ~/ascii-agent-t
 
 ## Status
 
-Building phase 4.
+Building phases 4 and 5.
 
 ## License
 

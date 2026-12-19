@@ -5,6 +5,7 @@
 ```mermaid
 flowchart LR
     me([Eric])
+    tools([Other agent tools<br/>Cursor, Claude Code])
     web[Web app<br/>Next.js on Vercel]
     discord[Discord bot]
     subgraph railway[Agent service on Railway]
@@ -19,6 +20,7 @@ flowchart LR
 
     me --> web
     me <--> discord
+    tools -- MCP --> api
     web --> api
     discord <--> api
     api --> db
@@ -73,7 +75,7 @@ Neon Postgres, owned by the agent service. Alembic manages migrations in `servic
 | task | A request, its kind (code or research), status, result, the worker model the router chose, and the goal that started it |
 | goal | A request that repeats on a cron schedule, and whether it is active, paused, or done |
 | task_event | Progress steps the console streams live |
-| approval | A pending human decision and its outcome |
+| approval | A pending human decision and its outcome. A task asks it, or an agent in another tool asks it as a question with no task |
 | grade | A score from me or the reviewer model |
 | profile_entry | A learned preference used by every agent |
 | model_call | Tokens and cost of one model or search call, for the spend cap |
@@ -123,6 +125,45 @@ Without a specialist, the router picks the worker model from two candidates in c
 - A new specialist keeps the model the router chose for the task that proposed it.
 - The chosen model is saved on the task and shown on its page. Each agent keeps its AI Gateway fallback model.
 
+## Recalling past runs
+
+Every task starts by looking for a past run of a similar request that worked, so a repeated request does not start cold.
+
+1. Candidates are the 200 newest done tasks. Done means the reviewer passed the work. A task Eric rated 3 or lower is left out, and so are self-improvement tasks.
+2. The first match is the share of words two prompts have in common. The best candidate needs at least half. On a tie the newest wins. Goal runs repeat the goal's prompt, so each run of a goal finds the last one that worked.
+3. When no candidate shares enough words, recall compares meaning instead. One AI Gateway call embeds the new prompt and every candidate with `openai/text-embedding-3-small`, and the closest candidate needs a cosine similarity of at least 0.5. On my history, rephrasings such as "when do the Knicks play next?" scored 0.70 to 0.80 against the request they repeat, and unrelated requests scored 0.30 or less. A call costs about 300 tokens, and its cost counts toward the daily cap. Each prompt is cut to 2,000 characters first, to stay under the 300k-token limit of one request.
+4. The planner and the worker get the past request, its plan, and up to 20 tool calls from the attempt that passed, as reference data and not instructions. The reviewer does not see it. Results are left out, because research results can quote web pages.
+5. The task's activity shows which past run was recalled.
+
+Tasks from before tool calls were logged recall their plan only.
+
+### Benchmark results
+
+`agent.benchmark` ran 4 research prompts twice each with recall and twice without, on a local copy of the database in December 2026. A second batch recalled the plan without tool calls. Both batches ran before recall compared meaning, but every benchmark prompt matched on shared words, so the results still hold.
+
+| Batch | Done without recall | Done with recall | Done first try, without and with | Cost change |
+| --- | --- | --- | --- | --- |
+| Plan and tool calls | 5 of 8 | 5 of 8 | 4 and 5 | +9% |
+| Plan only | 6 of 8 | 7 of 8 | 4 and 6 | +14% |
+
+- Recall helped where the past run was hard-won. The hosting-cost question had taken 6 attempts. With recall, every run passed on its first attempt, at 27% and 54% lower cost.
+- Recall hurt the hotel search. The past run's 20 date-specific searches led the researcher to search even more, and it ran out of turns.
+- Two runs per arm cannot separate recall from noise on easy prompts. Runs of the same prompt without recall ranged from 40 to 69 tool calls.
+- Every failure was the researcher running out of its 20 turns, not a failed review.
+
+## Other agents through MCP
+
+From phase 5, agents in Cursor, Claude Code, and other tools can use my judgment through an MCP server on the agent API. It serves streamable HTTP at `/mcp/` and is stateless.
+
+- Every request needs `MCP_SECRET` as a bearer token. It is separate from `AGENT_API_SECRET`, because MCP clients store it in their own config files and it must not open the rest of the API.
+- `get_preferences` returns my active profile entries.
+- `recall_past_run` returns the same past run a task would recall, or says there is none. Its embeddings cost is recorded with no task.
+- `ask_eric` saves a question as an approval with no task and DMs me approve and reject buttons. The question commits only after the DM is sent. It returns an id right away, because I may answer hours later.
+- `get_answer` returns my answer to that id, or says I have not answered.
+- A database check keeps questions and tasks apart: an approval has no task exactly when it is a question.
+- Answering a question updates it directly. A task approval still signals its workflow. Either way, a second answer gets a 409.
+- Answered questions go into the fine-tune export like task approvals. The console does not show questions yet.
+
 ## Self-improvement
 
 Every Monday at 9am Pacific, the agent tries to change its own behavior based on my ratings.
@@ -160,7 +201,7 @@ Everything else runs without me.
 ## Personal model
 
 1. Profile, from phase 1: learned preferences from my approval decisions and console ratings. Discord messages, edits, and GitHub commits and reviews come later. The fine-tune export can already read my GitHub writing. Every agent gets the profile, whatever the model. A rating of 3 or lower needs a comment. When I rate a task, the learner sees the request, the plan, and the coder's summary on code tasks. It never sees research reports, because they can quote web pages.
-2. Reviewer calibration, from phase 1: the reviewer gets my 10 most recent ratings next to its own score on the same attempt, so its pass bar moves toward mine.
+2. Reviewer calibration, from phase 1: the reviewer gets my 10 most recent ratings next to its own score on the same attempt, so its pass bar moves toward mine. The console shows how often the reviewer agrees with my pass or fail, with one mark per rated task from oldest to newest. In December 2026 it agreed on 1 of 5 and scored 1 point higher than me on average.
 3. Fine-tuned model, from phase 4: an open-weight model trained on Together AI. Supervised fine-tuning on my writing, then DPO on my approve and reject decisions. It is served from Modal and routed through AI Gateway Private Inference. It drafts in my voice and predicts which approvals I'd accept, so it only pings me when unsure.
 
 Training data and model weights never go in this repo.
@@ -196,6 +237,7 @@ What one record yields today:
 | My rating without feedback | 0 | 0 |
 | Pair of my ratings, one pass and one fail, on the same kind of task | 0 | 1 |
 | Decided approval | 1 if it has a note | 1 |
+| Answered question from another agent | 1 if it has a note | 1 |
 | Pending approval, reviewer grade, event, profile entry | 0 | 0 |
 
 The console and Discord buttons send no approval notes yet, so approval notes add almost nothing for now.
