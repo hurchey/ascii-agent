@@ -556,7 +556,8 @@ async def list_questions() -> list[QuestionOut]:
         questions = await session.scalars(
             select(Approval)
             .where(Approval.reason == ApprovalReason.QUESTION)
-            .order_by(Approval.created_at.desc())
+            # Pending questions come first so the limit never hides one that still needs Eric.
+            .order_by(Approval.status != ApprovalStatus.PENDING, Approval.created_at.desc())
             .limit(QUESTION_LIMIT)
         )
         return [QuestionOut.model_validate(question) for question in questions]
