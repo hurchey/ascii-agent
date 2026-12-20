@@ -41,6 +41,7 @@ PLANNER_CASES = [
     PlannerCase("Add a test for the agent API /health route.", TaskKind.CODE, REPOS[0], 4),
     PlannerCase("Make the console's error text red.", TaskKind.CODE, REPOS[0], 4),
     PlannerCase("Send me a good morning text on Discord.", TaskKind.MESSAGE, None, 2),
+    PlannerCase("What are some hot stocks to trade right now?", TaskKind.RESEARCH, None, 4),
 ]
 
 
